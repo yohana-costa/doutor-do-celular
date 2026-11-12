@@ -30,6 +30,11 @@ router.put('/servicos/:id', requireGerente, c.atualizarServico);
 router.get('/configuracoes', c.lerConfig);
 router.put('/configuracoes', requireAdmin, c.atualizarConfig);
 
+router.get('/mercado-pago', c.statusMercadoPago);
+router.get('/mercado-pago/conectar', requireAdmin, c.conectarMercadoPago);
+router.post('/mercado-pago/desconectar', requireAdmin, c.desconectarMercadoPago);
+router.put('/mercado-pago', requireAdmin, c.cobrancaMercadoPago);
+
 router.post('/estoque/ajuste', c.ajustarEstoque);
 router.get('/estoque/movimentacoes', c.movimentacoes);
 

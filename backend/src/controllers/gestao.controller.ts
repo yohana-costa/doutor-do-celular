@@ -6,6 +6,7 @@ import * as clientes from '../services/clientes.service';
 import * as dashboard from '../services/dashboard.service';
 import * as config from '../services/config.service';
 import { h, numeroDe } from './_handler';
+import * as mercadoPago from '../services/mercado-pago.service';
 
 const q = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
@@ -53,3 +54,9 @@ export const orcamentoOs = h((req) => os.registrarOrcamento(numeroDe(req.params.
 export const listarClientes = h((req) => clientes.listar({ busca: q(req.query.busca) }));
 export const detalheCliente = h((req) => clientes.detalhe(req.params.id));
 export const atualizarCliente = h((req) => clientes.atualizarPelaEquipe(req.params.id, req.body));
+
+// pagamento online (Mercado Pago)
+export const statusMercadoPago = h(() => mercadoPago.statusConexao());
+export const conectarMercadoPago = h(async () => mercadoPago.iniciarConexao());
+export const desconectarMercadoPago = h(() => mercadoPago.desconectar());
+export const cobrancaMercadoPago = h((req) => mercadoPago.definirCobrarOnline(req.body));

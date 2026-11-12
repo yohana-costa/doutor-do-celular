@@ -540,6 +540,11 @@ function validateStep(ck, step) {
   ck.err = err; return !Object.keys(err).length;
 }
 const PAY = { pix: 'Pix', cartao: 'Cartão (crédito ou débito)', retirada: 'Pagar na retirada' };
+// pagamento online do pedido (Mercado Pago); null = nao foi cobrado pelo site
+const PAY_ST = { pendente: ['Aguardando pagamento', 'warn'], pago: ['Pago online', 'ok'], expirado: ['Pagamento expirado', 'bad'], cancelado: ['Pagamento cancelado', 'bad'], estornado: ['Pagamento estornado', 'bad'] };
+const payPill = o => o && o.payment && PAY_ST[o.payment.status] ? pill(PAY_ST[o.payment.status][0], PAY_ST[o.payment.status][1]) : '';
+const payUntil = o => o && o.payment && o.payment.expiresAt ? new Date(o.payment.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }) : '';
+const payOnlineFor = ck => !!S.config.payOnline && ck.pay !== 'retirada';
 function viewCheckout() {
   const lines = cartLines();
   if (!lines.length) return `<div class="wrap pagepad"><h1 class="ptitle">Checkout</h1><div class="empty"><div class="empty__ic">${icon('bag', 36)}</div><h3>Sua sacola está vazia</h3><p>Adicione produtos para fazer um pedido.</p><a class="btn btn--y" href="#loja">Explorar a loja</a></div></div>`;
@@ -569,19 +574,19 @@ function viewCheckout() {
       </div>
       ${ck.mode === 'entrega' ? `<div class="field ${ck.err.address ? 'bad' : ''}"><label for="ck-address">Endereço de entrega *</label><input id="ck-address" data-in="ck.address" value="${esc(ck.address)}" autocomplete="street-address" placeholder="Rua, número e bairro">${fe('address')}</div>` : ''}`;
   } else {
-    body = `<h2>Pagamento</h2><p class="muted">${esc(S.config.paymentText || 'O pagamento é combinado com a loja na confirmação do pedido.')}</p>
-      <div class="choice">${Object.entries(PAY).map(([k, l]) => `<button class="choice__it ${ck.pay === k ? 'on' : ''}" data-act="ck-pay" data-v="${k}" aria-pressed="${ck.pay === k}">${icon(k === 'pix' ? 'spark' : k === 'cartao' ? 'receipt' : 'store', 24)}<span><b>${l}</b><small>${k === 'retirada' ? 'Pagamento na unidade' : 'A loja envia os dados ao confirmar o pedido'}</small></span></button>`).join('')}</div>
+    body = `<h2>Pagamento</h2><p class="muted">${S.config.payOnline ? 'Pix e cartão são pagos agora, na página segura do Mercado Pago. Nenhum dado de cartão é digitado neste site.' : esc(S.config.paymentText || 'O pagamento é combinado com a loja na confirmação do pedido.')}</p>
+      <div class="choice">${Object.entries(PAY).map(([k, l]) => `<button class="choice__it ${ck.pay === k ? 'on' : ''}" data-act="ck-pay" data-v="${k}" aria-pressed="${ck.pay === k}">${icon(k === 'pix' ? 'spark' : k === 'cartao' ? 'receipt' : 'store', 24)}<span><b>${l}</b><small>${k === 'retirada' ? 'Pagamento na unidade' : S.config.payOnline ? 'Pague agora pelo Mercado Pago' : 'A loja envia os dados ao confirmar o pedido'}</small></span></button>`).join('')}</div>
       <div class="field"><label for="ck-note">Observação <span class="opt-l">opcional</span></label><input id="ck-note" data-in="ck.note" value="${esc(ck.note)}" maxlength="500" placeholder="Ex.: troco, ponto de referência"></div>
       <div class="review"><div><span>Cliente</span><b>${esc(ck.name)}</b><small>${esc(ck.phone)}${ck.email ? ' · ' + esc(ck.email) : ''}</small></div><div><span>Unidade</span><b>${esc(unitName(ck.unitId))}</b><small>${ck.mode === 'retirada' ? 'Retirada na unidade' : 'Entrega · ' + esc(ck.address)}</small></div></div>
       ${ck.err.submit ? `<p class="ferr" role="alert">${esc(ck.err.submit)}</p>` : ''}`;
   }
   const nav = `<div class="ck__nav">${ck.step > 1 ? `<button class="btn btn--soft" data-act="ck-back" ${UI.busy ? 'disabled' : ''}>${icon('chevL', 18)}Voltar</button>` : '<a class="btn btn--soft" href="#sacola">Voltar à sacola</a>'}
-    ${ck.step < 4 ? `<button class="btn btn--y" data-act="ck-next">Continuar ${icon('arrowR', 18)}</button>` : `<button class="btn btn--y" data-act="ck-confirm" ${UI.busy ? 'disabled' : ''}>${UI.busy ? '<span class="spin spin--sm" aria-hidden="true"></span>Enviando...' : icon('check', 18) + 'Confirmar pedido'}</button>`}</div>`;
+    ${ck.step < 4 ? `<button class="btn btn--y" data-act="ck-next">Continuar ${icon('arrowR', 18)}</button>` : `<button class="btn btn--y" data-act="ck-confirm" ${UI.busy ? 'disabled' : ''}>${UI.busy ? '<span class="spin spin--sm" aria-hidden="true"></span>Enviando...' : payOnlineFor(ck) ? icon('arrowR', 18) + 'Ir para o pagamento' : icon('check', 18) + 'Confirmar pedido'}</button>`}</div>`;
   return `<div class="wrap pagepad"><h1 class="ptitle">Checkout</h1>
     <ol class="stepper">${steps.map((s, i) => `<li class="${i + 1 < ck.step ? 'done' : i + 1 === ck.step ? 'cur' : ''}"><span>${i + 1 < ck.step ? icon('check', 14) : i + 1}</span><em>${s}</em></li>`).join('')}<li><span>5</span><em>Confirmação</em></li></ol>
     <div class="ck"><div class="ck__main card">${body}${nav}</div>
       <aside class="summary summary--ck"><h2>Seu pedido</h2><ul class="mini mini--s">${lines.map(l => `<li><span class="mini__t"><b>${l.qty}× ${esc(l.p.name)}</b><small>${esc(l.label)}</small></span><b>${brl(l.sub)}</b></li>`).join('')}</ul>
-      <div class="summary__tot"><span>Total</span><b>${brl(cartTotal())}</b></div>${infoNote('O pedido entra como pendente e a loja confirma disponibilidade e pagamento.')}</aside>
+      <div class="summary__tot"><span>Total</span><b>${brl(cartTotal())}</b></div>${infoNote(payOnlineFor(ck) ? 'Depois de confirmar, você paga no Mercado Pago. O pedido fica reservado por alguns minutos enquanto isso.' : 'O pedido entra como pendente e a loja confirma disponibilidade e pagamento.')}</aside>
     </div></div>`;
 }
 
@@ -620,10 +625,16 @@ function viewOrder(num) {
   if (r.st === 'err') return `<div class="wrap pagepad narrow">${r.err.status === 404 ? `<div class="empty"><h3>Pedido não encontrado</h3><p>Confira o código e tente de novo.</p><a class="btn btn--y" href="#acompanhar">Acompanhar outro código</a></div>` : errorBox(r.err, 'pedido-' + num)}</div>`;
   const o = r.data;
   const fresh = UI.fresh === o.id;
+  const pay = o.payment ? o.payment.status : null;
   const flow = ['recebido', 'aguardando', 'confirmado', 'separacao', 'pronto', 'concluido'];
   const unit = UNITS.find(u => u.id === o.unitId) || {};
+  const refresh = `<button class="btn btn--soft" data-act="pay-refresh" data-id="${o.num}" ${UI.busy ? 'disabled' : ''}>Já paguei, atualizar</button>`;
   return `<div class="wrap pagepad narrow">
-    ${fresh ? `<div class="okhero"><span class="okhero__ic">${icon('check', 34)}</span><div><h1>Pedido recebido</h1><p>Guarde o código <b class="mono">${o.id}</b>. A loja vai confirmar a disponibilidade e combinar o pagamento pelo telefone informado.</p></div></div>` : `<h1 class="ptitle">Acompanhar pedido</h1>`}
+    ${pay === 'pendente' ? `<div class="okhero"><span class="okhero__ic">${icon('clock', 34)}</span><div><h1>Falta o pagamento</h1><p>Pague até as ${payUntil(o)} para garantir o pedido <b class="mono">${o.id}</b>. Depois disso ele é cancelado.</p>
+        <div class="row" style="margin-top:12px">${o.payment.link ? `<a class="btn btn--y" href="${esc(o.payment.link)}">Pagar agora</a>` : ''}${refresh}</div></div></div>`
+      : pay === 'expirado' && o.status === 'cancelado' ? `<div class="okhero"><span class="okhero__ic">${icon('x', 34)}</span><div><h1>Pagamento não concluído</h1><p>O prazo para pagar o pedido <b class="mono">${o.id}</b> acabou e ele foi cancelado. Se você pagou agora há pouco, toque em atualizar.</p>
+        <div class="row" style="margin-top:12px">${refresh}<a class="btn btn--y" href="#loja">Voltar à loja</a></div></div></div>`
+      : fresh ? `<div class="okhero"><span class="okhero__ic">${icon('check', 34)}</span><div><h1>${pay === 'pago' ? 'Pagamento aprovado' : 'Pedido recebido'}</h1><p>Guarde o código <b class="mono">${o.id}</b>. ${pay === 'pago' ? 'A loja vai separar seu pedido e avisar pelo telefone informado.' : 'A loja vai confirmar a disponibilidade e combinar o pagamento pelo telefone informado.'}</p></div></div>` : `<h1 class="ptitle">Acompanhar pedido</h1>`}
     <div class="card od">
       <div class="od__head"><div><span class="muted">Pedido</span><h2 class="mono">${o.id}</h2><small class="muted">Criado em ${fmtDateTime(o.createdAt)}</small></div>${pill(orderStatusLabel(o), orderTone(o.status))}</div>
       ${timeline(flow, o.status, o.history, s => orderStatusLabel(o, s), o.status === 'cancelado')}
@@ -635,7 +646,7 @@ function viewOrder(num) {
       <div><span>Cliente</span><b>${esc(o.customer.name)}</b><small>${esc(o.customer.phone)}${o.customer.email ? ' · ' + esc(o.customer.email) : ''}</small></div>
       <div><span>Unidade</span><b>${esc(unitName(o.unitId))}</b><small>${o.mode === 'retirada' ? 'Retirada na unidade' : 'Entrega'}${unit.address ? ' · ' + esc(unit.address) : ''}</small></div>
       ${o.mode === 'entrega' ? `<div><span>Endereço</span><b>${esc(o.address)}</b><small>Área e prazo combinados com a loja</small></div>` : ''}
-      <div><span>Pagamento</span><b>${esc(PAY[o.pay] || o.pay)}</b><small>Combinado na confirmação</small></div>
+      <div><span>Pagamento</span><b>${esc(PAY[o.pay] || o.pay)}</b><small>${o.payment ? `${PAY_ST[pay] ? PAY_ST[pay][0] : ''}${o.payment.paidAt ? ' em ' + fmtDateTime(o.payment.paidAt) : ''} · Mercado Pago` : 'Combinado na confirmação'}</small></div>
       ${o.note ? `<div class="span2"><span>Observação</span><p>${esc(o.note)}</p></div>` : ''}
     </div>
     <div class="row row--c"><a class="btn btn--y" href="#loja">Voltar à loja</a><a class="btn btn--soft" href="#conta">Minha conta</a></div>

@@ -151,7 +151,12 @@ const ACT = {
     if (!validateStep(ck, 2)) { ck.step = 2; render(); return; }
     if (!validateStep(ck, 3)) { ck.step = 3; render(); return; }
     busy(async () => {
-      try { const o = await createOrder(ck); UI.ck = null; go('pedido-' + o.num); }
+      try {
+        const o = await createOrder(ck); UI.ck = null;
+        // pagamento online: segue para o Mercado Pago; a volta cai em /?pedido=<numero>
+        if (o.payment && o.payment.status === 'pendente' && o.payment.link) { location.href = o.payment.link; return; }
+        go('pedido-' + o.num);
+      }
       catch (e) {
         ck.err = { submit: e.message };
         // Estoque mudou desde que a loja carregou: atualiza o catálogo para refletir o saldo real.
@@ -243,6 +248,12 @@ const ACT = {
   'ed-val-rm': el => { const o = UI.adm.edit.options[Number(el.dataset.i)]; if (o.values.length > 1) o.values.splice(Number(el.dataset.j), 1); else toast('Cada opção precisa de ao menos um valor.', 'warn'); render(); },
   'ed-ex-add': () => { UI.adm.edit.exclude.push({}); render(); },
   'ed-ex-rm': el => { UI.adm.edit.exclude.splice(Number(el.dataset.k), 1); render(); },
+  'pay-refresh': el => busy(async () => { drop('pedido-' + el.dataset.id); }),
+  'mp-connect': () => busy(async () => { try { const r = await gapi('/mercado-pago/conectar'); location.href = r.url; } catch (e) { admFail(e); } }),
+  'mp-disconnect-ask': () => { UI.mpAsk = true; render(); },
+  'mp-disconnect-cancel': () => { UI.mpAsk = false; render(); },
+  'mp-disconnect': () => busy(async () => { UI.mpAsk = false; try { R['adm-mp'] = { st: 'ok', data: await gapi('/mercado-pago/desconectar', { method: 'POST' }) }; await reloadPayFlag(); toast('Mercado Pago desconectado. O pagamento volta a ser combinado com a loja.', 'ok'); } catch (e) { admFail(e); } }),
+  'mp-toggle': el => busy(async () => { try { R['adm-mp'] = { st: 'ok', data: await gapi('/mercado-pago', { method: 'PUT', body: { cobrarOnline: el.dataset.on !== 'true' } }) }; await reloadPayFlag(); toast(el.dataset.on === 'true' ? 'Cobrança online desligada.' : 'Cobrança online ligada.', 'ok'); } catch (e) { admFail(e); } }),
   'user-toggle': el => busy(async () => { try { await api(`/auth/usuarios/${el.dataset.id}`, { method: 'PUT', body: { ativo: el.dataset.v === '1' }, auth: 'equipe' }); drop('adm-users'); toast('Usuário atualizado.', 'ok'); } catch (e) { admFail(e); } }),
   'np-open': () => { UI.adm.np = { name: '', sub: SUBS.find(s => s.id === 'capinhas') ? 'capinhas' : (SUBS[0] || {}).id, brand: 'Diversas', price: '', stock: '0', colors: ['Preto'], desc: '', foto: null, fotoUrl: '', err: {} }; UI.modal = { type: 'adm', sub: 'np' }; render(); },
   'np-photo-rm': () => { npFoto(null); render(); },
@@ -498,6 +509,19 @@ const hideTip = () => { const t = $('#tip'); t && t.classList.remove('show'); };
 document.addEventListener('pointerover', e => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); else hideTip(); });
 document.addEventListener('focusin', e => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); else hideTip(); });
 window.addEventListener('scroll', hideTip, { passive: true });
+
+// o checkout so precisa saber se a cobranca online esta ligada
+async function reloadPayFlag() { try { const c = await api('/loja/catalogo'); S.config.payOnline = !!(c.config && c.config.payOnline); } catch (e) { /* segue com o valor atual */ } }
+
+// volta do Mercado Pago (/?pedido=<numero>) e do "Conectar Mercado Pago" (/?mp=ok|erro#gestao-ajustes)
+(function voltas() {
+  const pd = location.search.match(/[?&]pedido=(\d{1,9})/);
+  const mpv = location.search.match(/[?&]mp=(ok|erro)/);
+  if (!pd && !mpv) return;
+  history.replaceState(null, '', location.pathname + (pd ? '#pedido-' + pd[1] : location.hash));
+  if (pd) UI.fresh = 'PED-' + pd[1];
+  if (mpv) setTimeout(() => toast(mpv[1] === 'ok' ? 'Mercado Pago conectado. Pix e cartão já podem ser pagos pelo site.' : 'Não foi possível conectar o Mercado Pago. Tente de novo.', mpv[1] === 'ok' ? 'ok' : 'bad'), 400);
+})();
 
 window.addEventListener('hashchange', () => { const prev = lastHash || ''; lastWasStore = prev === 'loja' || prev.startsWith('loja-'); onRoute(); });
 let rT; window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (route().admin && route().name === 'dashboard') render(); }, 200); });

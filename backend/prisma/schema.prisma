@@ -239,6 +239,14 @@ model Pedido {
   concluidoEm     DateTime?
   origem          String    @default("site")
   observacao      String?
+  // Pagamento online pelo Mercado Pago (Pix ou cartao escolhido no checkout, com a conta da loja conectada).
+  // nao_exigido | pendente | pago | expirado | cancelado | estornado
+  pagamentoStatus        String    @default("nao_exigido")
+  pagamentoPreferenciaId String?
+  pagamentoLink          String?
+  pagamentoId            String? // id do pagamento aprovado no Mercado Pago
+  pagamentoExpiraEm      DateTime?
+  pagoEm                 DateTime?
   criadoEm        DateTime  @default(now())
   atualizadoEm    DateTime  @updatedAt
 
@@ -251,6 +259,7 @@ model Pedido {
   @@index([status])
   @@index([criadoEm])
   @@index([concluidoEm])
+  @@index([pagamentoStatus])
   @@map("pedidos")
 }
 

@@ -106,6 +106,13 @@ export function pedidoFront(o: PedidoCompleto) {
     stockApplied: o.estoqueAplicado,
     completedAt: ms(o.concluidoEm),
     source: o.origem,
+    // pagamento online (null = nao foi cobrado pelo site)
+    payment: o.pagamentoStatus === 'nao_exigido' ? null : {
+      status: o.pagamentoStatus,
+      link: o.pagamentoStatus === 'pendente' ? o.pagamentoLink : null,
+      expiresAt: ms(o.pagamentoExpiraEm),
+      paidAt: ms(o.pagoEm),
+    },
   };
 }
 

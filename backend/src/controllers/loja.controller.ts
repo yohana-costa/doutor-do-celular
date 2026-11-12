@@ -1,14 +1,16 @@
 import * as catalogo from '../services/catalogo.service';
 import * as pedidos from '../services/pedidos.service';
 import * as os from '../services/os.service';
+import * as pagamentos from '../services/pagamentos.service';
 import { h, numeroDe } from './_handler';
 
 export const catalogoPublico = h(async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return catalogo.carregarCatalogo();
 });
-export const criarPedido = h((req) => pedidos.criarPedido(req.body, req.cliente), 201);
-export const verPedido = h((req) => pedidos.verPedidoCliente(numeroDe(req.params.numero), req));
+export const criarPedido = h((req) => pagamentos.criarPedidoComPagamento(req.body, req.cliente), 201);
+// confere o pagamento online antes de devolver (volta do Mercado Pago)
+export const verPedido = h((req) => pagamentos.verPedidoComPagamento(numeroDe(req.params.numero), req));
 export const consultar = h((req) => pedidos.consultar(req.body));
 export const solicitarOs = h((req) => os.solicitar(req.body, req.cliente), 201);
 export const verOs = h((req) => os.verOsCliente(numeroDe(req.params.numero), req));

@@ -36,6 +36,12 @@ services:
       PORT: 3000
       UPLOADS_LOCAL: "1"
       JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env}
+      # Mercado Pago (app da SMG; a loja conecta a conta dela na gestao). Vazio = sem pagamento online.
+      SITE_URL: ${SITE_URL:-https://doutordocelular.147-93-145-137.sslip.io}
+      MERCADO_PAGO_CLIENT_ID: ${MERCADO_PAGO_CLIENT_ID:-}
+      MERCADO_PAGO_CLIENT_SECRET: ${MERCADO_PAGO_CLIENT_SECRET:-}
+      MERCADO_PAGO_OAUTH_REDIRECT_URI: ${MERCADO_PAGO_OAUTH_REDIRECT_URI:-}
+      MERCADO_PAGO_TAXA_PLATAFORMA_PCT: ${MERCADO_PAGO_TAXA_PLATAFORMA_PCT:-2}
       DATABASE_URL: postgresql://doutorcelular:${POSTGRES_PASSWORD}@doutorcelular-postgres:5432/doutor_celular?schema=public&connect_timeout=30
       DATABASE_URL_UNPOOLED: postgresql://doutorcelular:${POSTGRES_PASSWORD}@doutorcelular-postgres:5432/doutor_celular?schema=public&connect_timeout=30
     volumes:

@@ -34,7 +34,8 @@ const checkoutSchema = z.object({
 
 const acessoPedido = (p: { id: string; numero: number }) => signAcesso({ recurso: 'pedido', id: p.id, numero: p.numero });
 
-export async function criarPedido(body: unknown, cliente?: ClientePayload) {
+// cobranca: com pagamento online ligado, Pix e cartao ficam aguardando o pagamento ate expiraEm.
+export async function criarPedido(body: unknown, cliente?: ClientePayload, cobranca: { expiraEm: Date } | null = null) {
   const d = checkoutSchema.parse(body);
   if (d.modalidade === 'entrega' && (d.endereco || '').length < 6) throw invalido('Informe o endereço de entrega.');
 
@@ -72,6 +73,7 @@ export async function criarPedido(body: unknown, cliente?: ClientePayload) {
     linhas.push({ produtoId: i.produtoId, variacaoId: variacao.id, nome: variacao.produto.nome, variacaoNome: rotulo, chave: i.chave, sku: variacao.sku, preco: num(variacao.preco), quantidade: i.quantidade });
   }
   const total = Math.round(linhas.reduce((s, l) => s + l.preco * l.quantidade, 0) * 100) / 100;
+  const cobrar = !!cobranca && d.pagamento !== 'retirada' && total > 0;
 
   const pedido = await prisma.$transaction(async (tx) => {
     const c = cliente
@@ -88,13 +90,14 @@ export async function criarPedido(body: unknown, cliente?: ClientePayload) {
         status: 'recebido',
         total,
         origem: 'site',
+        ...(cobrar ? { pagamentoStatus: 'pendente', pagamentoExpiraEm: cobranca!.expiraEm } : {}),
         itens: { create: linhas },
         historico: { create: { status: 'recebido', observacao: 'Pedido feito pelo site' } },
       },
       include: incluirPedido,
     });
   });
-  return { order: pedidoFront(pedido), access: acessoPedido(pedido) };
+  return { order: pedidoFront(pedido), access: acessoPedido(pedido), pedidoId: pedido.id, cobrar, forma: d.pagamento };
 }
 
 /* ---------- consulta pelo cliente ---------- */
@@ -185,9 +188,15 @@ export async function alterarStatus(numero: number, body: unknown, usuarioId: st
       const marcado = await tx.pedido.updateMany({ where: { id: p.id, estoqueAplicado: true }, data: { estoqueAplicado: false } });
       if (marcado.count === 1) await devolverPedido(tx, p, itens, usuarioId, d.status === 'cancelado' ? 'Pedido cancelado' : 'Pedido voltou para antes de Confirmado');
     }
+    // cancelar um pedido aguardando pagamento encerra a cobranca; reabrir um cancelado que nao
+    // foi pago significa que a loja aceitou vender sem o pagamento online
+    const pagamento =
+      d.status === 'cancelado' && p.pagamentoStatus === 'pendente' ? { pagamentoStatus: 'cancelado' }
+      : d.status !== 'cancelado' && p.status === 'cancelado' && p.pagamentoStatus !== 'pago' && p.pagamentoStatus !== 'nao_exigido' ? { pagamentoStatus: 'nao_exigido' }
+      : {};
     await tx.pedido.update({
       where: { id: p.id },
-      data: { status: d.status, concluidoEm: d.status === 'concluido' ? new Date() : null },
+      data: { status: d.status, concluidoEm: d.status === 'concluido' ? new Date() : null, ...pagamento },
     });
     await tx.pedidoHistorico.create({ data: { pedidoId: p.id, status: d.status, usuarioId, observacao: d.observacao || null } });
     return p.id;

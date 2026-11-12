@@ -5,6 +5,7 @@ import { HttpError, invalido, naoEncontrado } from '../lib/http';
 import { incluirProduto, produtoFront, opcoesDe, exclusoesDe } from '../lib/serializar';
 import { combinacoes, chaveDe, precoDe, skuDe, Opcao, Selecao } from '../lib/variacoes';
 import { lerConfig } from './config.service';
+import { pagamentoOnlineAtivo } from './mercado-pago.service';
 import { removerFotoProduto, salvarFotoProduto } from '../lib/storage';
 
 type Tx = Prisma.TransactionClient;
@@ -49,6 +50,7 @@ export async function carregarCatalogo(opts: { gestao?: boolean } = {}) {
     }),
     lerConfig(),
   ]);
+  const payOnline = await pagamentoOnlineAtivo();
   const estoque = await mapaEstoque(opts.gestao ? undefined : produtos.map((p) => p.id));
   return {
     units: unidades.map(unidadeFront),
@@ -66,6 +68,8 @@ export async function carregarCatalogo(opts: { gestao?: boolean } = {}) {
       whatsapp: config.whatsapp_geral,
       deliveryText: config.texto_entrega,
       paymentText: config.texto_pagamento,
+      // checkout cobra Pix e cartao pelo Mercado Pago
+      payOnline,
     },
   };
 }

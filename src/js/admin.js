@@ -144,7 +144,7 @@ function ordersTable(list) {
   if (!list.length) return `<div class="empty empty--sm"><p>Nenhum pedido com esses filtros.</p></div>`;
   return `<div class="tblw"><table class="tbl"><thead><tr><th>Pedido</th><th>Cliente</th><th>Data</th><th>Itens</th><th class="r">Total</th><th>Unidade</th><th>Modalidade</th><th>Status</th></tr></thead><tbody>${list.map(o => {
     const n = o.items.reduce((s, l) => s + l.qty, 0);
-    return `<tr data-act="adm-open" data-type="order" data-id="${o.num}" tabindex="0"><td data-l="Pedido"><b class="mono">${o.id}</b></td><td data-l="Cliente">${esc(o.customer.name)}</td><td data-l="Data">${fmtDateTime(o.createdAt)}</td><td data-l="Itens"><span class="clip">${plural(n, 'item', 'itens')} · ${esc(o.items[0] ? o.items[0].name : '')}${o.items.length > 1 ? ` +${o.items.length - 1}` : ''}</span></td><td data-l="Total" class="r num">${brl(o.total)}</td><td data-l="Unidade">${esc(unitName(o.unitId))}</td><td data-l="Modalidade">${o.mode === 'retirada' ? 'Retirada' : 'Entrega'}</td><td data-l="Status">${pill(orderStatusLabel(o), orderTone(o.status))}</td></tr>`;
+    return `<tr data-act="adm-open" data-type="order" data-id="${o.num}" tabindex="0"><td data-l="Pedido"><b class="mono">${o.id}</b></td><td data-l="Cliente">${esc(o.customer.name)}</td><td data-l="Data">${fmtDateTime(o.createdAt)}</td><td data-l="Itens"><span class="clip">${plural(n, 'item', 'itens')} · ${esc(o.items[0] ? o.items[0].name : '')}${o.items.length > 1 ? ` +${o.items.length - 1}` : ''}</span></td><td data-l="Total" class="r num">${brl(o.total)}</td><td data-l="Unidade">${esc(unitName(o.unitId))}</td><td data-l="Modalidade">${o.mode === 'retirada' ? 'Retirada' : 'Entrega'}</td><td data-l="Status">${pill(orderStatusLabel(o), orderTone(o.status))}${o.payment ? ' ' + payPill(o) : ''}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 function admOrders() {
@@ -304,6 +304,7 @@ function admSettings() {
   const admin = isAdmin(), ger = isGerente();
   const cfg = cfgR.st === 'ok' ? cfgR.data : null;
   return `<div class="ugrid">
+    ${admPagamentoOnline(admin)}
     <section class="panel"><div class="panel__h"><h2>Configurações da loja</h2></div>
       ${cfg ? `<form class="form" data-form="cfg" novalidate>
         <div class="field"><label for="cf-low">Estoque baixo: até quantas unidades</label><input id="cf-low" name="estoque_baixo_limite" type="number" min="0" max="1000" value="${esc(cfg.estoque_baixo_limite)}" ${admin ? '' : 'disabled'}></div>
@@ -327,6 +328,22 @@ function admSettings() {
   </div>`;
 }
 
+/* pagamento online: a loja conecta a conta dela no Mercado Pago (OAuth) */
+function admPagamentoOnline(admin) {
+  const r = need('adm-mp', () => gapi('/mercado-pago'));
+  const head = '<div class="panel__h"><h2>Pagamento online</h2><span class="muted small">Mercado Pago</span></div>';
+  if (r.st !== 'ok') return `<section class="panel panel--full">${head}${remoteBox(r, 'adm-mp')}</section>`;
+  const M = r.data;
+  let body;
+  if (!M.configurado) body = '<p class="muted">A conexão com o Mercado Pago ainda não foi configurada no servidor.</p>';
+  else if (!M.conectado) body = `<p class="muted">Conecte a conta do Mercado Pago da loja para o cliente pagar Pix e cartão direto no checkout do site. O dinheiro cai na conta conectada.</p>
+    ${admin ? `<div class="row"><button class="btn btn--y" data-act="mp-connect" ${UI.busy ? 'disabled' : ''}>Conectar Mercado Pago</button></div>` : '<p class="fine">Somente administradores conectam a conta.</p>'}`;
+  else body = `<p class="stockinfo yes">${icon('check', 16)}Conta conectada${M.contaId ? ` (Mercado Pago nº ${esc(M.contaId)})` : ''}. ${M.cobrarOnline ? `Pix e cartão são pagos no checkout. O cliente tem ${M.prazoMinutos} minutos e, sem pagamento, o pedido é cancelado sozinho.` : 'Cobrança online desligada: o pagamento é combinado com a loja.'}</p>
+    <label class="chk"><input type="checkbox" ${M.cobrarOnline ? 'checked' : ''} ${admin ? `data-act="mp-toggle" data-on="${M.cobrarOnline}"` : 'disabled'}> Cobrar Pix e cartão online no checkout</label>
+    ${admin ? (UI.mpAsk ? `<p class="muted">Desconectar a conta? Os próximos pedidos voltam a ter o pagamento combinado com a loja.</p><div class="row"><button class="btn btn--soft btn--sm" data-act="mp-disconnect-cancel">Voltar</button><button class="btn btn--dark btn--sm" data-act="mp-disconnect">Desconectar</button></div>` : '<div class="row"><button class="btn btn--soft btn--sm" data-act="mp-disconnect-ask">Desconectar conta</button></div>') : ''}`;
+  return `<section class="panel panel--full">${head}<div class="form">${body}</div></section>`;
+}
+
 /* ---------- gaveta de detalhes ---------- */
 function admDrawer() {
   const d = UI.adm.drawer; if (!d) return '';
@@ -346,7 +363,9 @@ function drawerOrder(o) {
     <h3>Cliente</h3><button class="dwlink" data-act="adm-open" data-type="client" data-id="${o.customerId}"><b>${esc(o.customer.name)}</b><small>${esc(o.customer.phone)}${o.customer.email ? ' · ' + esc(o.customer.email) : ''}</small>${icon('chevR', 16)}</button>
     <h3>Itens</h3><ul class="mini">${o.items.map(l => `<li>${thumb(l.pid, l.vkey)}<span class="mini__t"><b>${esc(l.name)}</b><small>${esc(l.variant)} · <span class="mono">${esc(l.sku)}</span> · ${l.qty} × ${brl(l.price)}</small></span><b>${brl(l.qty * l.price)}</b></li>`).join('')}</ul>
     <div class="summary__tot"><span>Total</span><b>${brl(o.total)}</b></div>
-    <dl class="dwdl"><div><dt>Unidade</dt><dd>${esc(unitName(o.unitId))}</dd></div><div><dt>Modalidade</dt><dd>${o.mode === 'retirada' ? 'Retirada' : 'Entrega · ' + esc(o.address)}</dd></div><div><dt>Pagamento</dt><dd>${esc(PAY[o.pay] || o.pay)} (combinar com o cliente)</dd></div><div><dt>Conta como venda</dt><dd>${o.status === 'concluido' ? 'Sim, concluído em ' + fmtDateTime(o.completedAt) : 'Não, ainda não concluído'}</dd></div>${o.note ? `<div class="full"><dt>Observação do cliente</dt><dd>${esc(o.note)}</dd></div>` : ''}</dl>
+    <dl class="dwdl"><div><dt>Unidade</dt><dd>${esc(unitName(o.unitId))}</dd></div><div><dt>Modalidade</dt><dd>${o.mode === 'retirada' ? 'Retirada' : 'Entrega · ' + esc(o.address)}</dd></div><div><dt>Pagamento</dt><dd>${esc(PAY[o.pay] || o.pay)} ${o.payment ? payPill(o) + (o.payment.paidAt ? ` <small>em ${fmtDateTime(o.payment.paidAt)}</small>` : o.payment.status === 'pendente' ? ` <small>até as ${payUntil(o)}</small>` : '') : '(combinar com o cliente)'}</dd></div><div><dt>Conta como venda</dt><dd>${o.status === 'concluido' ? 'Sim, concluído em ' + fmtDateTime(o.completedAt) : 'Não, ainda não concluído'}</dd></div>${o.note ? `<div class="full"><dt>Observação do cliente</dt><dd>${esc(o.note)}</dd></div>` : ''}</dl>
+    ${o.payment && o.payment.status === 'pago' && o.status === 'cancelado' ? `<p class="stockinfo">${icon('alert', 16)}Pedido pago online e cancelado: faça o estorno pelo Mercado Pago ou retome o pedido.</p>` : ''}
+    ${o.payment && o.payment.status === 'pendente' ? `<p class="stockinfo">${icon('clock', 16)}O cliente ainda não pagou. Sem pagamento até as ${payUntil(o)}, o pedido é cancelado sozinho se ainda não tiver sido confirmado.</p>` : ''}
     <h3>Histórico</h3>${histList(o.history, s => orderStatusLabel(o, s))}</div>`;
 }
 function drawerService(sv) {
