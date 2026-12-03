@@ -78,6 +78,8 @@ model Produto {
   modelo       String   @default("")
   categoriaId  String
   precoBase    Decimal  @db.Decimal(10, 2)
+  // Quanto a loja paga por unidade (so a gestao ve). Lucro = preco da variacao - custo.
+  custo        Decimal  @default(0) @db.Decimal(10, 2)
   ordem        Int      @default(100)
   novidade     Boolean  @default(false)
   ativo        Boolean  @default(true)

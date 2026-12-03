@@ -44,6 +44,7 @@ export function produtoFront(p: ProdutoCompleto) {
     group: p.categoria.grupo,
     sub: p.categoriaId,
     price: num(p.precoBase),
+    cost: num(p.custo),
     rank: p.ordem,
     isNew: p.novidade,
     active: p.ativo,

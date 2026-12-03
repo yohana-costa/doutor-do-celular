@@ -173,9 +173,9 @@ function admProducts() {
     <button class="switch ${f.inactive ? 'on' : ''}" data-act="adm-prod-inactive" aria-pressed="${f.inactive}"><i></i>Mostrar inativos</button>
     ${isGerente() ? `<button class="btn btn--y btn--sm push" data-act="np-open">${icon('plus', 18)}Novo produto</button>` : ''}</div>
   <div class="sumline"><span>${plural(list.length, 'produto', 'produtos')}</span><span>${S.products.filter(p => !p.active).length} inativos</span></div>
-  ${list.length ? `<div class="tblw"><table class="tbl tbl--prod"><thead><tr><th>Produto</th><th>Categoria</th><th>Marca</th><th class="r">Preço</th><th>Variações</th>${UNITS.map(u => `<th class="r">${esc(u.short)}</th>`).join('')}<th>Status</th></tr></thead><tbody>${list.map(p => {
+  ${list.length ? `<div class="tblw"><table class="tbl tbl--prod"><thead><tr><th>Produto</th><th>Categoria</th><th>Marca</th><th class="r">Preço</th><th class="r">Custo</th><th class="r">Lucro</th><th>Variações</th>${UNITS.map(u => `<th class="r">${esc(u.short)}</th>`).join('')}<th>Status</th></tr></thead><tbody>${list.map(p => {
     const [mn, mx] = priceRange(p);
-    return `<tr data-act="adm-open" data-type="product" data-id="${p.id}" tabindex="0" class="${p.active ? '' : 'off'}"><td data-l="Produto" class="tdp">${thumb(p.id)}<span><b>${esc(p.name)}</b><small class="mono">${esc(p.code)}</small></span></td><td data-l="Categoria">${esc(subLabel(p.sub))}</td><td data-l="Marca">${esc(p.brand)}</td><td data-l="Preço" class="r num">${mn !== mx ? `${brl(mn)}<small> a ${brl(mx)}</small>` : brl(mn)}</td><td data-l="Variações">${variantsOf(p).length}</td>${UNITS.map(u => { const q = unitStock(p, u.id); return `<td data-l="${esc(u.short)}" class="r num"><span class="qn ${q === 0 ? 'out' : availState(p, u.id) === 'low' ? 'low' : ''}">${q}</span></td>`; }).join('')}<td data-l="Status">${p.active ? pill('Ativo', 'ok') : pill('Inativo', 'mute')}</td></tr>`;
+    return `<tr data-act="adm-open" data-type="product" data-id="${p.id}" tabindex="0" class="${p.active ? '' : 'off'}"><td data-l="Produto" class="tdp">${thumb(p.id)}<span><b>${esc(p.name)}</b><small class="mono">${esc(p.code)}</small></span></td><td data-l="Categoria">${esc(subLabel(p.sub))}</td><td data-l="Marca">${esc(p.brand)}</td><td data-l="Preço" class="r num">${mn !== mx ? `${brl(mn)}<small> a ${brl(mx)}</small>` : brl(mn)}</td><td data-l="Custo" class="r num">${p.cost > 0 ? brl(p.cost) : '<small class="muted">-</small>'}</td><td data-l="Lucro" class="r num">${lucroCell(mn, p.cost)}</td><td data-l="Variações">${variantsOf(p).length}</td>${UNITS.map(u => { const q = unitStock(p, u.id); return `<td data-l="${esc(u.short)}" class="r num"><span class="qn ${q === 0 ? 'out' : availState(p, u.id) === 'low' ? 'low' : ''}">${q}</span></td>`; }).join('')}<td data-l="Status">${p.active ? pill('Ativo', 'ok') : pill('Inativo', 'mute')}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<div class="empty empty--sm"><p>Nenhum produto encontrado.</p></div>'}
   <p class="rules">${icon('alert', 15)}<span>Alterações valem na hora para a loja. Estoque baixo: de 1 a ${low} unidades.</span></p>`;
 }
@@ -390,10 +390,19 @@ function drawerClient(d) {
     <h3>Assistências</h3>${svcs.length ? `<ul class="recs recs--dw">${svcs.map(sv => `<li><button data-act="adm-open" data-type="service" data-id="${sv.num}"><span class="recs__t"><b class="mono">${sv.id}</b><small>${esc(sv.brand)} ${esc(sv.model)} · ${esc(sv.service)}</small></span>${pill(svcLabel(sv.status), svcTone(sv.status))}</button></li>`).join('')}</ul>` : '<p class="muted">Sem assistências.</p>'}</div>`;
 }
 
+/* Lucro = preço de venda - custo (o custo vale para todas as variações do produto). */
+function lucroDe(price, cost) { return price > 0 && cost > 0 ? { v: price - cost, pct: Math.round(((price - cost) / price) * 100) } : null; }
+function lucroTxt(price, cost) {
+  const x = lucroDe(price, cost);
+  if (!x) return 'Informe o preço e o custo para ver o lucro.';
+  return x.v < 0 ? `Prejuízo de ${brl(-x.v)} por unidade: o custo está acima do preço.` : `Lucro de ${brl(x.v)} por unidade (${x.pct}% do preço).`;
+}
+const lucroCell = (price, cost) => { const x = lucroDe(price, cost); return x ? `<span class="${x.v < 0 ? 'neg' : 'pos'}">${brl(x.v)}</span><small> ${x.pct}%</small>` : '<small class="muted">sem custo</small>'; };
+
 /* Edição completa do produto: dados, preço, variações (opções e combinações bloqueadas) e foto. */
 function editFrom(p) {
   return {
-    id: p.id, name: p.name, brand: p.brand, model: p.model, sub: p.sub, code: p.code, price: String(p.price).replace('.', ','), rank: String(p.rank), isNew: !!p.isNew, desc: p.desc, tags: p.tags || '',
+    id: p.id, name: p.name, brand: p.brand, model: p.model, sub: p.sub, code: p.code, price: String(p.price).replace('.', ','), cost: p.cost ? String(p.cost).replace('.', ',') : '', rank: String(p.rank), isNew: !!p.isNew, desc: p.desc, tags: p.tags || '',
     specs: (p.specs || []).map(([k, v]) => `${k}: ${v}`).join('\n'), compat: (p.compat || []).join(', '),
     options: JSON.parse(JSON.stringify(p.options || [])).map(o => ({ ...o, values: o.values.map(v => ({ v: v.v, d: v.d ? String(v.d).replace('.', ',') : '', hex: v.hex || '' })) })),
     exclude: JSON.parse(JSON.stringify(p.exclude || [])), err: '',
@@ -423,8 +432,10 @@ function drawerProduct(p) {
         <div class="field"><label for="pe-sub">Categoria</label><select id="pe-sub" data-in="edit.sub" ${dis}>${SUBS.map(s => `<option value="${s.id}" ${e.sub === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></div>
         <div class="field"><label for="pe-code">Código</label><input id="pe-code" data-in="edit.code" value="${esc(e.code)}" ${dis}></div>
         <div class="field"><label for="pe-price">Preço base (R$)</label><input id="pe-price" inputmode="decimal" data-in="edit.price" value="${esc(e.price)}" ${dis}></div>
+        <div class="field"><label for="pe-cost">Custo (R$)</label><input id="pe-cost" inputmode="decimal" data-in="edit.cost" value="${esc(e.cost)}" placeholder="0,00" ${dis}></div>
         <div class="field"><label for="pe-rank">Ordem na vitrine</label><input id="pe-rank" type="number" min="0" data-in="edit.rank" value="${esc(e.rank)}" ${dis}></div>
       </div>
+      <p class="lucro" id="pe-lucro">${esc(lucroTxt(parseMoney(e.price), parseMoney(e.cost)))}</p>
       <label class="chk"><input type="checkbox" data-in="edit.isNew" ${e.isNew ? 'checked' : ''} ${dis}> Marcar como novidade</label>
       <div class="field"><label for="pe-desc">Descrição</label><textarea id="pe-desc" rows="3" data-in="edit.desc" ${dis}>${esc(e.desc)}</textarea></div>
       <div class="field"><label for="pe-specs">Especificações <span class="opt-l">uma por linha, "Rótulo: valor"</span></label><textarea id="pe-specs" rows="3" data-in="edit.specs" ${dis}>${esc(e.specs)}</textarea></div>
@@ -437,7 +448,7 @@ function drawerProduct(p) {
       ${can ? `<div class="row"><button class="btn btn--dark btn--sm" type="submit" ${UI.busy ? 'disabled' : ''}>Salvar alterações</button><button type="button" class="btn btn--soft btn--sm" data-act="prod-toggle" data-id="${p.id}">${icon('power', 16)}${p.active ? 'Desativar' : 'Reativar'}</button>${p.active ? `<a class="lnk" href="#produto-${p.id}">${icon('eye', 16)}Ver na loja</a>` : ''}</div>` : '<p class="fine">Só gerentes e administradores editam o catálogo.</p>'}
     </form>
     <h3>Variações e estoque por unidade</h3>
-    <div class="tblw"><table class="tbl tbl--mini"><thead><tr><th>Variação</th><th class="r">Preço</th>${UNITS.map(u => `<th class="r">${esc(u.short)}</th>`).join('')}</tr></thead><tbody>${vs.map(sel => { const k = vkeyOf(p, sel); return `<tr><td data-l="Variação">${esc(variantLabel(p, sel) || 'Única')}<small class="mono"> ${esc(skuOf(p, sel))}</small></td><td data-l="Preço" class="r num">${brl(variantPrice(p, sel))}</td>${UNITS.map(u => { const q = stockOf(p.id, k, u.id); return `<td data-l="${esc(u.short)}" class="r num"><span class="qn ${q === 0 ? 'out' : q <= low ? 'low' : ''}">${q}</span></td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div>
+    <div class="tblw"><table class="tbl tbl--mini"><thead><tr><th>Variação</th><th class="r">Preço</th><th class="r">Lucro</th>${UNITS.map(u => `<th class="r">${esc(u.short)}</th>`).join('')}</tr></thead><tbody>${vs.map(sel => { const k = vkeyOf(p, sel); return `<tr><td data-l="Variação">${esc(variantLabel(p, sel) || 'Única')}<small class="mono"> ${esc(skuOf(p, sel))}</small></td><td data-l="Preço" class="r num">${brl(variantPrice(p, sel))}</td><td data-l="Lucro" class="r num">${lucroCell(variantPrice(p, sel), p.cost)}</td>${UNITS.map(u => { const q = stockOf(p.id, k, u.id); return `<td data-l="${esc(u.short)}" class="r num"><span class="qn ${q === 0 ? 'out' : q <= low ? 'low' : ''}">${q}</span></td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div>
     <div class="row"><a class="lnk" href="#gestao-estoque" data-act="adm-preset" data-v="stk-q-${esc(p.code)}">${icon('layers', 16)}Lançar estoque</a><button class="lnk" data-act="mov-toggle" data-id="${p.id}">${icon('list', 16)}${mov ? 'Ocultar movimentações' : 'Ver movimentações'}</button></div>
     ${mov ? remoteBox(mov, 'adm-mov-' + p.id, list => list.length ? `<ol class="hist">${list.map(m => `<li><b>${m.qty > 0 ? '+' : ''}${m.qty} · ${esc(m.type === 'VENDA' ? 'Venda' : m.type === 'DEVOLUCAO' ? 'Devolução' : 'Ajuste')} · ${esc(unitName(m.unitId))}</b><small>${fmtDateTime(m.at)} · saldo ${m.balance} · ${esc(variantLabel(p, selFromKey(p, m.vkey)) || 'Única')}${m.order ? ' · ' + m.order : ''}${m.user ? ' · ' + esc(m.user) : ''}${m.reason ? ' · ' + esc(m.reason) : ''}</small></li>`).join('')}</ol>` : '<p class="muted">Sem movimentações ainda.</p>') : ''}
   </div>`;
@@ -457,6 +468,8 @@ function admModal(m) {
           <div class="form form--2"><div class="field"><label for="np-sub">Categoria</label><select id="np-sub" data-in="np.sub">${SUBS.map(s => `<option value="${s.id}" ${np.sub === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></div>
           <div class="field"><label for="np-brand">Marca</label><input id="np-brand" data-in="np.brand" value="${esc(np.brand)}"></div>
           <div class="field ${np.err && np.err.price ? 'bad' : ''}"><label for="np-price">Preço (R$) *</label><input id="np-price" inputmode="decimal" data-in="np.price" value="${esc(np.price)}" placeholder="0,00">${fe('price')}</div>
+          <div class="field"><label for="np-cost">Custo (R$)</label><input id="np-cost" inputmode="decimal" data-in="np.cost" value="${esc(np.cost || '')}" placeholder="0,00"></div>
+          <p class="lucro" id="np-lucro">${esc(lucroTxt(parseMoney(np.price), parseMoney(np.cost || '')))}</p>
           <div class="field"><label for="np-stock">Estoque inicial por unidade</label><input id="np-stock" type="number" min="0" max="9999" data-in="np.stock" value="${esc(np.stock)}"></div></div>
           <div class="field"><span class="lbl">Cores</span><div class="opt__vals opt__vals--sw">${colors.map(c => `<button type="button" class="sw ${np.colors.includes(c) ? 'on' : ''}" data-act="np-color" data-v="${c}" aria-pressed="${np.colors.includes(c)}"><i style="background:${COLOR_HEX[c]}"></i><span>${c}</span></button>`).join('')}</div></div>
           <div class="field"><label for="np-desc">Descrição</label><textarea id="np-desc" rows="2" data-in="np.desc">${esc(np.desc)}</textarea></div>

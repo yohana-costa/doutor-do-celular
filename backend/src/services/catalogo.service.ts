@@ -58,8 +58,11 @@ export async function carregarCatalogo(opts: { gestao?: boolean } = {}) {
     services: servicos.map(servicoFront),
     products: produtos.map((p) => {
       const f = produtoFront(p);
-      // Na loja so vao as variacoes ativas.
-      if (!opts.gestao) f.variations = f.variations.filter((v) => v.active);
+      // Na loja so vao as variacoes ativas, e o custo nunca sai da gestao.
+      if (!opts.gestao) {
+        f.variations = f.variations.filter((v) => v.active);
+        return { ...f, cost: undefined };
+      }
       return f;
     }),
     stock: estoque,
@@ -105,6 +108,7 @@ const produtoSchema = z.object({
   model: z.string().trim().max(80).default(''),
   sub: z.string().trim().min(1, 'escolha a categoria'),
   price: z.coerce.number().positive('o preço precisa ser maior que zero').max(1000000),
+  cost: z.coerce.number().min(0, 'o custo não pode ser negativo').max(1000000).optional(),
   rank: z.coerce.number().int().min(0).max(9999).optional(),
   isNew: z.boolean().optional(),
   active: z.boolean().optional(),
@@ -205,6 +209,7 @@ export async function criarProduto(body: unknown, usuarioId: string) {
         modelo: d.model || d.name,
         categoriaId: d.sub,
         precoBase: d.price,
+        custo: d.cost ?? 0,
         ordem: d.rank ?? 100,
         novidade: d.isNew ?? true,
         ativo: d.active ?? true,
@@ -256,6 +261,7 @@ export async function atualizarProduto(id: string, body: unknown) {
         modelo: d.model,
         categoriaId: d.sub,
         precoBase: d.price,
+        custo: d.cost,
         ordem: d.rank,
         novidade: d.isNew,
         ativo: d.active,

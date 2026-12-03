@@ -255,7 +255,7 @@ const ACT = {
   'mp-disconnect': () => busy(async () => { UI.mpAsk = false; try { R['adm-mp'] = { st: 'ok', data: await gapi('/mercado-pago/desconectar', { method: 'POST' }) }; await reloadPayFlag(); toast('Mercado Pago desconectado. O pagamento volta a ser combinado com a loja.', 'ok'); } catch (e) { admFail(e); } }),
   'mp-toggle': el => busy(async () => { try { R['adm-mp'] = { st: 'ok', data: await gapi('/mercado-pago', { method: 'PUT', body: { cobrarOnline: el.dataset.on !== 'true' } }) }; await reloadPayFlag(); toast(el.dataset.on === 'true' ? 'Cobrança online desligada.' : 'Cobrança online ligada.', 'ok'); } catch (e) { admFail(e); } }),
   'user-toggle': el => busy(async () => { try { await api(`/auth/usuarios/${el.dataset.id}`, { method: 'PUT', body: { ativo: el.dataset.v === '1' }, auth: 'equipe' }); drop('adm-users'); toast('Usuário atualizado.', 'ok'); } catch (e) { admFail(e); } }),
-  'np-open': () => { UI.adm.np = { name: '', sub: SUBS.find(s => s.id === 'capinhas') ? 'capinhas' : (SUBS[0] || {}).id, brand: 'Diversas', price: '', stock: '0', colors: ['Preto'], desc: '', foto: null, fotoUrl: '', err: {} }; UI.modal = { type: 'adm', sub: 'np' }; render(); },
+  'np-open': () => { UI.adm.np = { name: '', sub: SUBS.find(s => s.id === 'capinhas') ? 'capinhas' : (SUBS[0] || {}).id, brand: 'Diversas', price: '', cost: '', stock: '0', colors: ['Preto'], desc: '', foto: null, fotoUrl: '', err: {} }; UI.modal = { type: 'adm', sub: 'np' }; render(); },
   'np-photo-rm': () => { npFoto(null); render(); },
   'np-color': el => { const c = el.dataset.v, a = UI.adm.np.colors; UI.adm.np.colors = a.includes(c) ? a.filter(x => x !== c) : [...a, c]; render(); },
 };
@@ -291,6 +291,8 @@ function editBody(e) {
   const price = parseMoney(e.price);
   if (e.name.trim().length < 2) throw new Error('Informe o nome do produto.');
   if (!(price > 0)) throw new Error('Informe um preço base válido.');
+  const cost = String(e.cost || '').trim() ? parseMoney(e.cost) : 0;
+  if (!(cost >= 0)) throw new Error('Informe um custo válido (ou deixe em branco).');
   const options = e.options.map(o => ({
     name: o.name.trim(), type: o.type === 'color' ? 'color' : 'pill',
     values: o.values.filter(v => v.v.trim()).map(v => { const d = parseMoney(v.d); const x = { v: v.v.trim() }; if (isFinite(d) && d) x.d = d; if (v.hex && v.hex.trim()) x.hex = v.hex.trim(); return x; }),
@@ -300,7 +302,7 @@ function editBody(e) {
   const exclude = e.exclude.map(x => Object.fromEntries(Object.entries(x).filter(([k, v]) => v && options.some(o => o.name === k)))).filter(x => Object.keys(x).length);
   const specs = e.specs.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf(':'); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : [l, '']; });
   const compat = e.compat.split(',').map(s => s.trim()).filter(Boolean);
-  return { name: e.name.trim(), brand: e.brand.trim() || 'Diversas', model: e.model.trim(), sub: e.sub, code: e.code.trim(), price, rank: Number(e.rank) || 0, isNew: !!e.isNew, desc: e.desc.trim(), tags: e.tags.trim(), specs, compat: compat.length ? compat : null, options, exclude };
+  return { name: e.name.trim(), brand: e.brand.trim() || 'Diversas', model: e.model.trim(), sub: e.sub, code: e.code.trim(), price, cost, rank: Number(e.rank) || 0, isNew: !!e.isNew, desc: e.desc.trim(), tags: e.tags.trim(), specs, compat: compat.length ? compat : null, options, exclude };
 }
 const formData = form => { const o = {}; new FormData(form).forEach((v, k) => { o[k] = v; }); form.querySelectorAll('input[type=checkbox][name]').forEach(c => { o[c.name] = c.checked; }); return o; };
 
@@ -385,10 +387,12 @@ const FORMS = {
     const np = UI.adm.np; const price = parseMoney(np.price); const err = {};
     if (np.name.trim().length < 2) err.name = 'Informe o nome do produto.';
     if (!(price > 0)) err.price = 'Informe o preço.';
+    const cost = String(np.cost || '').trim() ? parseMoney(np.cost) : 0;
+    if (!(cost >= 0)) err.submit = 'Informe um custo válido (ou deixe em branco).';
     np.err = err; if (Object.keys(err).length) { render(); return; }
     const sub = SUBS.find(s => s.id === np.sub) || {};
     const colors = np.colors.length ? np.colors : ['Preto'];
-    const body = { name: np.name.trim(), sub: np.sub, brand: np.brand.trim() || 'Diversas', model: np.name.trim(), price, desc: np.desc.trim(), tags: norm(np.name), art: AUTO_ART[np.sub] || { kind: 'generic' }, compat: sub.group === 'acessorios' ? ['Universal'] : null, options: [{ name: 'Cor', type: 'color', values: colors.map(v => ({ v })) }], initialStock: Math.max(0, parseInt(np.stock, 10) || 0) };
+    const body = { name: np.name.trim(), sub: np.sub, brand: np.brand.trim() || 'Diversas', model: np.name.trim(), price, cost, desc: np.desc.trim(), tags: norm(np.name), art: AUTO_ART[np.sub] || { kind: 'generic' }, compat: sub.group === 'acessorios' ? ['Universal'] : null, options: [{ name: 'Cor', type: 'color', values: colors.map(v => ({ v })) }], initialStock: Math.max(0, parseInt(np.stock, 10) || 0) };
     busy(async () => {
       try {
         const r = await gapi('/produtos', { method: 'POST', body }); mergeProduct(r);
@@ -456,11 +460,11 @@ document.addEventListener('input', e => {
   if (k.startsWith('acc.')) { UI.acc[k.slice(4)] = v; return; }
   if (k.startsWith('alog.')) { UI.adm.login[k.slice(5)] = v; return; }
   if (k === 'contact-msg') { if (UI.modal) UI.modal.msg = v; const a = $('#wa-go'); if (a) a.href = a.href.split('?')[0] + '?text=' + encodeURIComponent(v); return; }
-  if (k.startsWith('np.')) { UI.adm.np[k.slice(3)] = v; if (k === 'np.sub') render(); return; }
+  if (k.startsWith('np.')) { UI.adm.np[k.slice(3)] = v; if (k === 'np.sub') render(); if (k === 'np.price' || k === 'np.cost') { const t = $('#np-lucro'); if (t) t.textContent = lucroTxt(parseMoney(UI.adm.np.price), parseMoney(UI.adm.np.cost || '')); } return; }
   if (k === 'edit.opt') { const o = UI.adm.edit.options[Number(el.dataset.i)]; const old = o.name; o[el.dataset.f] = v; if (el.dataset.f === 'name') UI.adm.edit.exclude.forEach(x => { if (old in x) { x[v] = x[old]; delete x[old]; } }); if (el.dataset.f === 'type') render(); return; }
   if (k === 'edit.val') { UI.adm.edit.options[Number(el.dataset.i)].values[Number(el.dataset.j)][el.dataset.f] = v; return; }
   if (k === 'edit.ex') { const x = UI.adm.edit.exclude[Number(el.dataset.k)]; if (v) x[el.dataset.o] = v; else delete x[el.dataset.o]; return; }
-  if (k.startsWith('edit.')) { UI.adm.edit[k.slice(5)] = v; return; }
+  if (k.startsWith('edit.')) { UI.adm.edit[k.slice(5)] = v; if (k === 'edit.price' || k === 'edit.cost') { const t = $('#pe-lucro'); if (t) t.textContent = lucroTxt(parseMoney(UI.adm.edit.price), parseMoney(UI.adm.edit.cost)); } return; }
   if (k.startsWith('quote.')) { UI.adm.quote[el.dataset.id][k.slice(6)] = v; return; }
   const admMap = { 'adm-unit': ['unit'], 'adm-ord-q': ['ord', 'q'], 'adm-ord-unit': ['ord', 'unit'], 'adm-prod-q': ['prod', 'q'], 'adm-prod-sub': ['prod', 'sub'], 'adm-prod-brand': ['prod', 'brand'], 'adm-stk-q': ['stk', 'q'], 'adm-stk-sub': ['stk', 'sub'], 'adm-stk-sit': ['stk', 'sit'], 'adm-cli-q': ['cli', 'q'], 'adm-svc-unit': ['svc', 'unit'] };
   const path = admMap[k];
