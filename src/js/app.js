@@ -702,6 +702,7 @@ async function payMountCard() {
   try {
     await payLoadSdk();
     if (document.getElementById('card-brick') !== box) return;
+    try { if (PAY_BRICK) PAY_BRICK.unmount(); } catch (e) { /* */ } PAY_BRICK = null;
     box.innerHTML = '';
     const mpj = new window.MercadoPago(o.payment.publicKey, { locale: 'pt-BR' });
     PAY_BRICK = await mpj.bricks().create('cardPayment', 'card-brick', {
@@ -721,6 +722,11 @@ async function payMountCard() {
     });
   } catch (err) { PAY_BRICK_NODE = null; msg(err.message || 'Não foi possível abrir o cartão. Pague com Pix.'); }
 }
+// Brick do cartão montado e na tela do mesmo pedido: render() não pode recriar o nó (apagaria o que o cliente digitou)
+function payBrickLive() {
+  if (!PAY_BRICK || !PAY_BRICK_NODE || !PAY_BRICK_NODE.isConnected || !UI.pay) return false;
+  const r = route(); return r.name === 'pedido' && String(r.id) === String(UI.pay.num) && UI.pay.method === 'cartao' && !UI.pay.expired;
+}
 // chamado ao fim de cada render(): liga ou desliga o que depende da tela de pagamento
 function payAfterRender() {
   const box = document.getElementById('pay-box'); const o = payOrderNow();
@@ -729,8 +735,7 @@ function payAfterRender() {
   if (!PAY_TICK) PAY_TICK = setInterval(() => {
     const cur = payOrderNow(); const left = payLeft(cur);
     const el = document.getElementById('pay-left'); if (el) el.textContent = fmtLeft(left);
-    if (left === 0 && UI.pay) { UI.pay.expired = true; payStop(); render(); setTimeout(payPoll, 1500); }
-  }, 1000);
+    if (left === 0 && UI.pay) { UI.pay.expired = true; payStop(); render(); setTimeout(payPoll, 1500); }  }, 1000);
   if (!PAY_POLL) PAY_POLL = setInterval(payPoll, 4000);
   if (ps.method === 'pix') { if (PAY_BRICK) { try { PAY_BRICK.unmount(); } catch (e) { /* */ } PAY_BRICK = PAY_BRICK_NODE = null; } payPixStart(); }
   else payMountCard();
