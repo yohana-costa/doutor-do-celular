@@ -244,9 +244,12 @@ model Pedido {
   // Pagamento online pelo Mercado Pago (Pix ou cartao escolhido no checkout, com a conta da loja conectada).
   // nao_exigido | pendente | pago | expirado | cancelado | estornado
   pagamentoStatus        String    @default("nao_exigido")
+  // pagamentoPreferenciaId: sem uso (legado do Checkout Pro, que foi trocado pelo checkout transparente).
   pagamentoPreferenciaId String?
+  // pagamentoLink: no checkout transparente guarda o metodo do pagamento atual ('pix' enquanto ha um Pix
+  // gerado), nao mais um link. O nome ficou por compatibilidade; uma migration futura pode renomear.
   pagamentoLink          String?
-  pagamentoId            String? // id do pagamento aprovado no Mercado Pago
+  pagamentoId            String? // id do pagamento atual no Mercado Pago (Pix gerado ou pagamento aprovado)
   pagamentoExpiraEm      DateTime?
   pagoEm                 DateTime?
   criadoEm        DateTime  @default(now())

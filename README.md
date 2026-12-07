@@ -173,7 +173,7 @@ Os testes criam pedidos, clientes e usuários de teste. **Nunca rode contra o ba
 
 ## Próximos passos
 
-- **Gateway de pagamento** (Pix e cartão, por exemplo Mercado Pago ou Asaas): hoje o checkout só registra a forma escolhida e o pedido entra como pendente para a equipe confirmar. O ponto de entrada é `criarPedido` em `backend/src/services/pedidos.service.ts`, com um webhook que muda o status do pedido.
+- **Pagamento online (Mercado Pago)**: o app é da SMG e a loja conecta a conta dela em Gestão > Ajustes > Pagamento online. No servidor, defina no `.env` `MERCADO_PAGO_CLIENT_ID`, `MERCADO_PAGO_CLIENT_SECRET` e `MERCADO_PAGO_OAUTH_REDIRECT_URI` (`<SITE_URL>/api/mercado-pago/oauth/callback`, que também precisa estar cadastrada no app da SMG); opcionais: `MERCADO_PAGO_TAXA_PLATAFORMA_PCT` e `MERCADO_PAGO_PRAZO_MINUTOS`. Sem essas variáveis o checkout segue com o pagamento combinado com a loja. O checkout transparente (Pix em QR Code e cartão dentro da página) está em implementação.
 - Regras de entrega (área, prazo e frete) e emissão fiscal.
 - Avisos ao cliente (WhatsApp ou e-mail) quando o status do pedido ou da OS muda.
 - Recuperação de senha do cliente (hoje não há envio de código por SMS ou e-mail).
