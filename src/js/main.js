@@ -61,6 +61,7 @@ function render() {
   document.body.classList.toggle('has-bar', !r.admin && S.scope === 'loja' && (r.name === 'loja' || r.name === 'produto') && cartCount() > 0);
   document.body.classList.toggle('lock', !!(UI.modal || UI.menu || (r.admin && (UI.adm.drawer || UI.adm.admNav))));
   document.body.classList.toggle('is-admin', !!r.admin);
+  payAfterRender();
   if (fid) { const el = document.getElementById(fid); if (el && el !== document.activeElement) { el.focus({ preventScroll: true }); try { if (ss != null) el.setSelectionRange(ss, se); } catch (e) { } } }
 }
 function rerenderCatalogResults() {
@@ -153,8 +154,8 @@ const ACT = {
     busy(async () => {
       try {
         const o = await createOrder(ck); UI.ck = null;
-        // pagamento online: segue para o Mercado Pago; a volta cai em /?pedido=<numero>
-        if (o.payment && o.payment.status === 'pendente' && o.payment.link) { location.href = o.payment.link; return; }
+        // pagamento online: a tela do pedido mostra Pix e cartão na própria página
+        UI.pay = null;
         go('pedido-' + o.num);
       }
       catch (e) {
@@ -249,6 +250,14 @@ const ACT = {
   'ed-ex-add': () => { UI.adm.edit.exclude.push({}); render(); },
   'ed-ex-rm': el => { UI.adm.edit.exclude.splice(Number(el.dataset.k), 1); render(); },
   'pay-refresh': el => busy(async () => { drop('pedido-' + el.dataset.id); }),
+  'pay-method': el => { if (!UI.pay) return; UI.pay.method = el.dataset.v; UI.pay.pixErr = ''; render(); },
+  'pay-pix-retry': () => { if (!UI.pay) return; UI.pay.pix = null; UI.pay.pixErr = ''; render(); },
+  'pay-copy': () => {
+    const src = document.getElementById('pay-code'); if (!src) return; const text = src.value;
+    const done = () => toast('Código Pix copiado.', 'ok');
+    const legacy = () => { src.focus(); src.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { } if (ok) done(); else toast('Selecione e copie o código manualmente.', 'warn'); };
+    try { if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done).catch(legacy); else legacy(); } catch (e) { legacy(); }
+  },
   'mp-connect': () => busy(async () => { try { const r = await gapi('/mercado-pago/conectar'); location.href = r.url; } catch (e) { admFail(e); } }),
   'mp-disconnect-ask': () => { UI.mpAsk = true; render(); },
   'mp-disconnect-cancel': () => { UI.mpAsk = false; render(); },

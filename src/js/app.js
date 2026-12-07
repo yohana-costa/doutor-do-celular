@@ -574,8 +574,8 @@ function viewCheckout() {
       </div>
       ${ck.mode === 'entrega' ? `<div class="field ${ck.err.address ? 'bad' : ''}"><label for="ck-address">Endereço de entrega *</label><input id="ck-address" data-in="ck.address" value="${esc(ck.address)}" autocomplete="street-address" placeholder="Rua, número e bairro">${fe('address')}</div>` : ''}`;
   } else {
-    body = `<h2>Pagamento</h2><p class="muted">${S.config.payOnline ? 'Pix e cartão são pagos agora, na página segura do Mercado Pago. Nenhum dado de cartão é digitado neste site.' : esc(S.config.paymentText || 'O pagamento é combinado com a loja na confirmação do pedido.')}</p>
-      <div class="choice">${Object.entries(PAY).map(([k, l]) => `<button class="choice__it ${ck.pay === k ? 'on' : ''}" data-act="ck-pay" data-v="${k}" aria-pressed="${ck.pay === k}">${icon(k === 'pix' ? 'spark' : k === 'cartao' ? 'receipt' : 'store', 24)}<span><b>${l}</b><small>${k === 'retirada' ? 'Pagamento na unidade' : S.config.payOnline ? 'Pague agora pelo Mercado Pago' : 'A loja envia os dados ao confirmar o pedido'}</small></span></button>`).join('')}</div>
+    body = `<h2>Pagamento</h2><p class="muted">${S.config.payOnline ? 'Pix e cartão são pagos agora, aqui mesmo, sem sair do site. Nenhum dado de cartão passa pelo nosso servidor.' : esc(S.config.paymentText || 'O pagamento é combinado com a loja na confirmação do pedido.')}</p>
+      <div class="choice">${Object.entries(PAY).map(([k, l]) => `<button class="choice__it ${ck.pay === k ? 'on' : ''}" data-act="ck-pay" data-v="${k}" aria-pressed="${ck.pay === k}">${icon(k === 'pix' ? 'spark' : k === 'cartao' ? 'receipt' : 'store', 24)}<span><b>${l}</b><small>${k === 'retirada' ? 'Pagamento na unidade' : S.config.payOnline ? 'Pague agora aqui mesmo, sem sair do site' : 'A loja envia os dados ao confirmar o pedido'}</small></span></button>`).join('')}</div>
       <div class="field"><label for="ck-note">Observação <span class="opt-l">opcional</span></label><input id="ck-note" data-in="ck.note" value="${esc(ck.note)}" maxlength="500" placeholder="Ex.: troco, ponto de referência"></div>
       <div class="review"><div><span>Cliente</span><b>${esc(ck.name)}</b><small>${esc(ck.phone)}${ck.email ? ' · ' + esc(ck.email) : ''}</small></div><div><span>Unidade</span><b>${esc(unitName(ck.unitId))}</b><small>${ck.mode === 'retirada' ? 'Retirada na unidade' : 'Entrega · ' + esc(ck.address)}</small></div></div>
       ${ck.err.submit ? `<p class="ferr" role="alert">${esc(ck.err.submit)}</p>` : ''}`;
@@ -586,7 +586,7 @@ function viewCheckout() {
     <ol class="stepper">${steps.map((s, i) => `<li class="${i + 1 < ck.step ? 'done' : i + 1 === ck.step ? 'cur' : ''}"><span>${i + 1 < ck.step ? icon('check', 14) : i + 1}</span><em>${s}</em></li>`).join('')}<li><span>5</span><em>Confirmação</em></li></ol>
     <div class="ck"><div class="ck__main card">${body}${nav}</div>
       <aside class="summary summary--ck"><h2>Seu pedido</h2><ul class="mini mini--s">${lines.map(l => `<li><span class="mini__t"><b>${l.qty}× ${esc(l.p.name)}</b><small>${esc(l.label)}</small></span><b>${brl(l.sub)}</b></li>`).join('')}</ul>
-      <div class="summary__tot"><span>Total</span><b>${brl(cartTotal())}</b></div>${infoNote(payOnlineFor(ck) ? 'Depois de confirmar, você paga no Mercado Pago. O pedido fica reservado por alguns minutos enquanto isso.' : 'O pedido entra como pendente e a loja confirma disponibilidade e pagamento.')}</aside>
+      <div class="summary__tot"><span>Total</span><b>${brl(cartTotal())}</b></div>${infoNote(payOnlineFor(ck) ? 'Depois de confirmar, você paga aqui mesmo, com Pix ou cartão. O pedido fica reservado por alguns minutos enquanto isso.' : 'O pedido entra como pendente e a loja confirma disponibilidade e pagamento.')}</aside>
     </div></div>`;
 }
 
@@ -618,6 +618,123 @@ function lockedView(code, title) {
     <form class="card trackf" data-form="unlock" data-code="${esc(code)}" novalidate><div class="field ${f.err ? 'bad' : ''}"><label for="lk-phone">Telefone com DDD</label><div class="trackf__row"><input id="lk-phone" data-in="look.phone" data-code="${esc(code)}" data-mask="phone" inputmode="tel" autocomplete="tel" value="${esc(f.phone)}" placeholder="(11) 90000-0000"><button class="btn btn--y" type="submit" ${UI.busy ? 'disabled' : ''}>Ver detalhes</button></div>${f.err ? `<p class="ferr">${esc(f.err)}</p>` : ''}</div>
     <p class="fine">Tem conta? <a class="lnk" href="#conta">Entre</a> para ver todos os seus pedidos.</p></form></div>`;
 }
+/* ---------- pagamento dentro do site (Pix e cartão do Mercado Pago) ---------- */
+// UI.pay = { num, method, pix, pixBusy, pixErr, cardMsg, expired }
+const payLeft = o => o && o.payment && o.payment.expiresAt ? Math.max(0, Math.floor((new Date(o.payment.expiresAt).getTime() - Date.now()) / 1000)) : null;
+const fmtLeft = s => s == null ? '' : String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+function payState(o) {
+  if (!UI.pay || UI.pay.num !== o.num) UI.pay = { num: o.num, method: o.pay === 'cartao' ? 'cartao' : 'pix', pix: null, pixBusy: false, pixErr: '', cardMsg: '', expired: false };
+  return UI.pay;
+}
+const payReq = (num, path, opts = {}) => api(`/loja/pedidos/${num}${path}`, { ...opts, acesso: TOKENS.acessos()['PED-' + num] || null, auth: loggedCustomer() ? 'cliente' : null });
+function payBox(o) {
+  const ps = payState(o);
+  const left = payLeft(o);
+  if (ps.expired || left === 0) return `<div class="paybox" id="pay-box"><p class="ferr" role="alert">O prazo acabou. Faça o pedido de novo.</p><div class="row" style="margin-top:12px"><a class="btn btn--y" href="#loja">Voltar à loja</a></div></div>`;
+  const tabs = `<div class="paytabs" role="tablist">${['pix', 'cartao'].map(m => `<button type="button" role="tab" class="paytab ${ps.method === m ? 'on' : ''}" aria-selected="${ps.method === m}" data-act="pay-method" data-v="${m}">${icon(m === 'pix' ? 'spark' : 'receipt', 18)}${m === 'pix' ? 'Pix' : 'Cartão'}</button>`).join('')}</div>`;
+  let body;
+  if (ps.method === 'pix') {
+    const px = ps.pix;
+    if (ps.pixErr) body = `<p class="ferr" role="alert">${esc(ps.pixErr)}</p><div class="row"><button class="btn btn--y btn--sm" data-act="pay-pix-retry">${icon('refresh', 16)}Gerar o Pix de novo</button></div>`;
+    else if (!px) body = loadingBox('Gerando o Pix...');
+    else {
+      const img = px.qrImage ? (/^(data:|https?:)/.test(px.qrImage) ? px.qrImage : 'data:image/png;base64,' + px.qrImage) : '';
+      body = `<div class="paypix">${img ? `<img class="paypix__qr" src="${esc(img)}" alt="QR Code do Pix" width="240" height="240">` : ''}
+        <div class="paypix__side"><p class="muted">Abra o app do seu banco, escolha Pix e leia o QR Code. Ou copie o código e use Pix Copia e Cola.</p>
+        ${px.qrCode ? `<input class="paypix__code mono" id="pay-code" readonly value="${esc(px.qrCode)}" aria-label="Código Pix copia e cola"><button class="btn btn--y" data-act="pay-copy">${icon('copy', 18)}Copiar código</button>` : ''}
+        <p class="fine"><span class="spin spin--sm" aria-hidden="true"></span> Esperando o pagamento. Esta tela atualiza sozinha.</p></div></div>`;
+    }
+  } else {
+    body = `<p class="muted">Digite os dados do cartão abaixo. Eles vão direto para o Mercado Pago: nenhum dado de cartão passa pelo nosso servidor.</p>
+      <div id="card-brick" class="paycard"></div>
+      <p class="ferr" id="card-msg" role="alert">${esc(ps.cardMsg)}</p>
+      <p class="fine">Se o cartão for recusado, tente outro ou <button type="button" class="lnk lnk--btn" data-act="pay-method" data-v="pix">pague com Pix</button>.</p>`;
+  }
+  return `<div class="paybox" id="pay-box"><h2>Pague agora aqui mesmo</h2><p class="paytimer">Tempo restante: <b class="mono" id="pay-left">${fmtLeft(left)}</b></p>${tabs}${body}</div>`;
+}
+let PAY_TICK = null, PAY_POLL = null, PAY_BRICK = null, PAY_BRICK_NODE = null, MP_SDK = null;
+function payStop() {
+  clearInterval(PAY_TICK); clearInterval(PAY_POLL); PAY_TICK = PAY_POLL = null;
+  try { if (PAY_BRICK) PAY_BRICK.unmount(); } catch (e) { /* */ } PAY_BRICK = PAY_BRICK_NODE = null;
+}
+function payOrderNow() { const r = UI.pay && R['pedido-' + UI.pay.num]; return r && r.st === 'ok' ? r.data : null; }
+function payLoadSdk() {
+  if (window.MercadoPago) return Promise.resolve();
+  if (MP_SDK) return MP_SDK;
+  MP_SDK = new Promise((ok, fail) => {
+    const s = document.createElement('script'); s.src = 'https://sdk.mercadopago.com/js/v2'; s.async = true;
+    s.onload = () => ok(); s.onerror = () => { MP_SDK = null; fail(new Error('Não foi possível carregar o formulário do cartão. Verifique a internet ou pague com Pix.')); };
+    document.head.appendChild(s);
+  });
+  return MP_SDK;
+}
+function payFinish(o) {
+  R['pedido-' + o.num] = { st: 'ok', data: o };
+  if (o.payment && o.payment.status === 'pago') UI.fresh = o.id;
+  drop('conta'); payStop(); render();
+}
+async function payPoll() {
+  const ps = UI.pay; if (!ps) return;
+  try {
+    const d = await payReq(ps.num, '');
+    const o = d.order || d;
+    if (o && o.payment && o.payment.status !== 'pendente') payFinish(o);
+    else if (o && o.status === 'cancelado') payFinish(o);
+  } catch (e) { /* tenta de novo no próximo ciclo */ }
+}
+async function payPixStart() {
+  const ps = UI.pay; if (!ps || ps.pix || ps.pixBusy) return;
+  ps.pixBusy = true; ps.pixErr = '';
+  try {
+    const r = await payReq(ps.num, '/pix', { method: 'POST', body: {} });
+    if (UI.pay !== ps) return;
+    if (r.status === 'approved') { await payPoll(); return; }
+    ps.pix = r;
+  } catch (e) { if (UI.pay === ps) ps.pixErr = e.message; }
+  finally { ps.pixBusy = false; }
+  render();
+}
+async function payMountCard() {
+  const box = document.getElementById('card-brick'); const o = payOrderNow();
+  if (!box || !o || !o.payment || !o.payment.publicKey || PAY_BRICK_NODE === box) return;
+  const ps = UI.pay; PAY_BRICK_NODE = box;
+  const msg = t => { ps.cardMsg = t || ''; const m = document.getElementById('card-msg'); if (m) m.textContent = ps.cardMsg; };
+  try {
+    await payLoadSdk();
+    if (document.getElementById('card-brick') !== box) return;
+    box.innerHTML = '';
+    const mpj = new window.MercadoPago(o.payment.publicKey, { locale: 'pt-BR' });
+    PAY_BRICK = await mpj.bricks().create('cardPayment', 'card-brick', {
+      initialization: { amount: o.total },
+      customization: { paymentMethods: { maxInstallments: 1 } },
+      callbacks: {
+        onReady: () => { },
+        onError: e => { console.error('[cartao]', e); },
+        onSubmit: data => new Promise((ok, fail) => {
+          msg('');
+          payReq(ps.num, '/cartao', { method: 'POST', body: data }).then(r => {
+            if (r.status === 'approved') { ok(); if (r.order) payFinish(r.order); else payPoll(); }
+            else { msg(r.message || 'Pagamento recusado. Tente outro cartão ou pague com Pix.'); fail(); }
+          }).catch(err => { msg(err.message); fail(); });
+        }),
+      },
+    });
+  } catch (err) { PAY_BRICK_NODE = null; msg(err.message || 'Não foi possível abrir o cartão. Pague com Pix.'); }
+}
+// chamado ao fim de cada render(): liga ou desliga o que depende da tela de pagamento
+function payAfterRender() {
+  const box = document.getElementById('pay-box'); const o = payOrderNow();
+  if (!box || !o || !o.payment || o.payment.status !== 'pendente') { if (PAY_TICK || PAY_POLL || PAY_BRICK) payStop(); return; }
+  const ps = UI.pay;
+  if (!PAY_TICK) PAY_TICK = setInterval(() => {
+    const cur = payOrderNow(); const left = payLeft(cur);
+    const el = document.getElementById('pay-left'); if (el) el.textContent = fmtLeft(left);
+    if (left === 0 && UI.pay) { UI.pay.expired = true; payStop(); render(); setTimeout(payPoll, 1500); }
+  }, 1000);
+  if (!PAY_POLL) PAY_POLL = setInterval(payPoll, 4000);
+  if (ps.method === 'pix') { if (PAY_BRICK) { try { PAY_BRICK.unmount(); } catch (e) { /* */ } PAY_BRICK = PAY_BRICK_NODE = null; } payPixStart(); }
+  else payMountCard();
+}
 function viewOrder(num) {
   const r = remoteRecord('pedido', num);
   if (r.st === 'locked') return lockedView(r.code, 'Acompanhar pedido');
@@ -630,8 +747,7 @@ function viewOrder(num) {
   const unit = UNITS.find(u => u.id === o.unitId) || {};
   const refresh = `<button class="btn btn--soft" data-act="pay-refresh" data-id="${o.num}" ${UI.busy ? 'disabled' : ''}>Já paguei, atualizar</button>`;
   return `<div class="wrap pagepad narrow">
-    ${pay === 'pendente' ? `<div class="okhero"><span class="okhero__ic">${icon('clock', 34)}</span><div><h1>Falta o pagamento</h1><p>Pague até as ${payUntil(o)} para garantir o pedido <b class="mono">${o.id}</b>. Depois disso ele é cancelado.</p>
-        <div class="row" style="margin-top:12px">${o.payment.link ? `<a class="btn btn--y" href="${esc(o.payment.link)}">Pagar agora</a>` : ''}${refresh}</div></div></div>`
+    ${pay === 'pendente' ? `<div class="okhero"><span class="okhero__ic">${icon('clock', 34)}</span><div><h1>Falta o pagamento</h1><p>Pague até as ${payUntil(o)} para garantir o pedido <b class="mono">${o.id}</b>. Depois disso ele é cancelado.</p></div></div>${payBox(o)}`
       : pay === 'expirado' && o.status === 'cancelado' ? `<div class="okhero"><span class="okhero__ic">${icon('x', 34)}</span><div><h1>Pagamento não concluído</h1><p>O prazo para pagar o pedido <b class="mono">${o.id}</b> acabou e ele foi cancelado. Se você pagou agora há pouco, toque em atualizar.</p>
         <div class="row" style="margin-top:12px">${refresh}<a class="btn btn--y" href="#loja">Voltar à loja</a></div></div></div>`
       : fresh ? `<div class="okhero"><span class="okhero__ic">${icon('check', 34)}</span><div><h1>${pay === 'pago' ? 'Pagamento aprovado' : 'Pedido recebido'}</h1><p>Guarde o código <b class="mono">${o.id}</b>. ${pay === 'pago' ? 'A loja vai separar seu pedido e avisar pelo telefone informado.' : 'A loja vai confirmar a disponibilidade e combinar o pagamento pelo telefone informado.'}</p></div></div>` : `<h1 class="ptitle">Acompanhar pedido</h1>`}
