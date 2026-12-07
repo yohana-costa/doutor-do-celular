@@ -2,6 +2,7 @@ import { prisma } from '../lib/prisma';
 import { config } from '../config/env';
 import { z } from 'zod';
 import { HttpError, conflito } from '../lib/http';
+import { limitar, contar } from '../lib/limite';
 import { AcessoPayload, ClientePayload } from '../lib/jwt';
 import { incluirPedido, pedidoFront } from '../lib/serializar';
 import * as pedidos from './pedidos.service';
@@ -59,6 +60,7 @@ const CARTAO_RECUSADO: Record<string, string> = {
   cc_rejected_max_attempts: 'Muitas tentativas com este cartão. Use outro cartão ou Pix.',
 };
 const MSG_RECUSADO = 'Pagamento não aprovado. Confira os dados, tente outro cartão ou pague com Pix.';
+const MSG_GENERICA = 'Pagamento não aprovado. Tente outro cartão ou pague com Pix.';
 const emailPadrao = (n: number) => `cliente.pedido${n}@doutordocelular.com.br`;
 
 // Mesmo acesso do verPedido (cliente logado ou token do pedido); nunca paga pedido de outro cliente.
@@ -76,37 +78,68 @@ async function pedidoParaPagar(numero: number, ident: Ident) {
 const tituloDe = (p: { numero: number; itens: { nome: string; variacaoNome?: string | null; quantidade: number }[] }) =>
   `Doutor do Celular: pedido nº ${p.numero} (${p.itens.map((i) => `${i.quantidade}x ${i.nome}${i.variacaoNome ? ` ${i.variacaoNome}` : ''}`).join(', ')})`.slice(0, 250);
 
+const respostaPix = (qr: { qr_code?: string; qr_code_base64?: string }, expiresAt: string | null) =>
+  ({ status: 'pending', qrCode: qr.qr_code as string, qrImage: qr.qr_code_base64 || null, expiresAt });
+
 // Pix: devolve o QR Code e o copia e cola. Reabrir a tela devolve o mesmo Pix enquanto valer.
+// A linha do pedido fica travada enquanto o Pix e gerado, entao duas chamadas simultaneas
+// (duplo toque, duas abas) geram um unico Pix.
 export async function pagarPix(numero: number, ident: Ident, body: unknown) {
-  const { p, token, total } = await pedidoParaPagar(numero, ident);
-  const expiresAt = p.pagamentoExpiraEm?.toISOString() || null;
-  if (p.pagamentoId && p.pagamentoLink === 'pix') {
-    const atual = await mp.lerPagamento(token, p.pagamentoId);
-    const qr = atual.point_of_interaction?.transaction_data;
-    if (atual.status === 'pending' && qr?.qr_code) return { status: 'pending', qrCode: qr.qr_code, qrImage: qr.qr_code_base64 || null, expiresAt };
-    if (atual.status === 'approved') { await aplicarPagamento(atual); return { status: 'approved' }; }
-  }
+  const { p: pedido, token } = await pedidoParaPagar(numero, ident);
+  limitar(`pix:${pedido.id}`, 10, 10 * 60 * 1000);
   const email = z.object({ email: z.string().trim().email().max(120).optional().catch(undefined) }).parse(body || {}).email;
-  const taxa = mp.taxaPlataforma(total);
-  const [nome, ...resto] = p.cliente.nome.trim().split(/\s+/);
-  const r = await mp.criarPagamento(token, {
-    transaction_amount: total,
-    description: tituloDe(p),
-    payment_method_id: 'pix',
-    payer: { email: email || p.cliente.email || emailPadrao(p.numero), first_name: nome, last_name: resto.join(' ') || undefined },
-    external_reference: mp.referenciaDe(p.id),
-    notification_url: `${config.siteUrl}/api/webhook/mercado-pago`,
-    date_of_expiration: mp.dataMp(p.pagamentoExpiraEm || new Date(Date.now() + 30 * 60000)),
-    statement_descriptor: 'DOUTOR CELULAR',
-    ...(taxa > 0 ? { application_fee: taxa } : {}),
-  }, `pix-${p.id}-${Date.now()}`);
-  const qr = r.point_of_interaction?.transaction_data;
-  if (!qr?.qr_code) {
-    console.error('[pagamento] Pix sem QR Code', p.id, r.status, r.status_detail);
-    throw new HttpError(502, 'Não foi possível gerar o Pix agora. Tente de novo em instantes.');
+  const r = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "pedidos" WHERE "id" = ${pedido.id} FOR UPDATE`;
+    const p = await tx.pedido.findUniqueOrThrow({ where: { id: pedido.id }, include: { itens: true, cliente: true } });
+    if (p.pagamentoStatus === 'pago') throw conflito('Este pedido já está pago.');
+    if (p.pagamentoStatus !== 'pendente') throw conflito('O prazo para pagar este pedido acabou. Faça o pedido de novo.');
+    const expiresAt = p.pagamentoExpiraEm?.toISOString() || null;
+    if (p.pagamentoId && p.pagamentoLink === 'pix') {
+      const atual = await mp.lerPagamento(token, p.pagamentoId);
+      const qr = atual.point_of_interaction?.transaction_data;
+      if (atual.status === 'pending' && qr?.qr_code) return { pix: respostaPix(qr, expiresAt) };
+      if (atual.status === 'approved') return { aprovado: atual }; // aplicado fora da transacao (ele trava a mesma linha)
+    }
+    const taxa = mp.taxaPlataforma(Number(p.total));
+    const [nome, ...resto] = p.cliente.nome.trim().split(/\s+/);
+    // chave estavel: mesma para chamadas simultaneas; muda quando o Pix anterior foi cancelado/expirou
+    const idem = `pix-${p.id}-${p.pagamentoExpiraEm?.getTime() ?? 0}-${p.pagamentoId ?? 0}`;
+    const c = await mp.criarPagamento(token, {
+      transaction_amount: Number(p.total),
+      description: tituloDe(p),
+      payment_method_id: 'pix',
+      payer: { email: email || p.cliente.email || emailPadrao(p.numero), first_name: nome, last_name: resto.join(' ') || undefined },
+      external_reference: mp.referenciaDe(p.id),
+      notification_url: `${config.siteUrl}/api/webhook/mercado-pago`,
+      date_of_expiration: mp.dataMp(p.pagamentoExpiraEm || new Date(Date.now() + 30 * 60000)),
+      statement_descriptor: 'DOUTOR CELULAR',
+      ...(taxa > 0 ? { application_fee: taxa } : {}),
+    }, idem);
+    const qr = c.point_of_interaction?.transaction_data;
+    if (!qr?.qr_code) {
+      console.error('[pagamento] Pix sem QR Code', p.id, c.status, c.status_detail);
+      throw new HttpError(502, 'Não foi possível gerar o Pix agora. Tente de novo em instantes.');
+    }
+    await tx.pedido.update({ where: { id: p.id }, data: { pagamentoId: String(c.id), pagamentoLink: 'pix' } });
+    return { pix: respostaPix(qr, expiresAt) };
+  }, { timeout: 30000, maxWait: 10000 });
+  if ('aprovado' in r && r.aprovado) {
+    await aplicarPagamento(r.aprovado);
+    return { status: 'approved' };
   }
-  await prisma.pedido.update({ where: { id: p.id }, data: { pagamentoId: String(r.id), pagamentoLink: 'pix' } });
-  return { status: 'pending', qrCode: qr.qr_code, qrImage: qr.qr_code_base64 || null, expiresAt };
+  return r.pix as ReturnType<typeof respostaPix>;
+}
+
+// Evita cobranca em dobro: com um Pix em aberto, ele e cancelado antes de cobrar o cartao.
+// Se o Pix ja foi pago, o pedido fica pago e o cartao nao e cobrado.
+async function cancelarPixPendente(p: { id: string; pagamentoId: string | null; pagamentoLink: string | null }, token: string) {
+  if (!p.pagamentoId || p.pagamentoLink !== 'pix') return;
+  const atual = await mp.lerPagamento(token, p.pagamentoId);
+  if (atual.status === 'approved') {
+    await aplicarPagamento(atual);
+    throw conflito('Este pedido já está pago.');
+  }
+  if (atual.status === 'pending' || atual.status === 'in_process') await mp.cancelarPagamento(token, p.pagamentoId);
 }
 
 // Cartao: o navegador manda o token gerado pelo formulario do Mercado Pago. Aprovado na hora vira
@@ -124,6 +157,8 @@ const cartaoSchema = z.object({
 export async function pagarCartao(numero: number, ident: Ident, body: unknown) {
   const d = cartaoSchema.parse(body);
   const { p, token, total } = await pedidoParaPagar(numero, ident);
+  limitar(`cartao:${p.id}`, 5, 10 * 60 * 1000); // so conta quem tem acesso ao pedido
+  await cancelarPixPendente(p, token);
   const taxa = mp.taxaPlataforma(total);
   const r = await mp.criarPagamento(token, {
     transaction_amount: total,
@@ -144,7 +179,9 @@ export async function pagarCartao(numero: number, ident: Ident, body: unknown) {
     return { status: 'approved', order: pedidoFront(await prisma.pedido.findUniqueOrThrow({ where: { id: p.id }, include: incluirPedido })) };
   }
   console.log(`[pagamento] cartao recusado no pedido ${p.numero}: ${r.status} ${r.status_detail}`);
-  return { status: r.status, message: CARTAO_RECUSADO[r.status_detail || ''] || MSG_RECUSADO };
+  // depois de 2 recusas o motivo detalhado (CVV, numero, limite) deixa de ser devolvido: evita testar cartoes
+  const recusas = contar(`recusas:${p.id}`, 30 * 60 * 1000);
+  return { status: r.status, message: recusas > 2 ? MSG_GENERICA : CARTAO_RECUSADO[r.status_detail || ''] || MSG_RECUSADO };
 }
 
 /* ============ aplicar o resultado de um pagamento ============ */
@@ -160,7 +197,18 @@ async function aplicarPagamento(p: mp.PagamentoMp) {
       const trava = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "pedidos" WHERE "id" = ${id} FOR UPDATE`;
       if (!trava.length) return;
       const o = await tx.pedido.findUniqueOrThrow({ where: { id } });
-      if (o.pagamentoStatus === 'pago') return;
+      if (o.pagamentoStatus === 'pago') {
+        // segundo pagamento aprovado para o mesmo pedido: nao muda o status, so avisa a loja
+        if (o.pagamentoId && o.pagamentoId !== String(p.id)) {
+          const obs = `Pagamento duplicado: estornar no Mercado Pago (pagamento ${p.id})`;
+          const ja = await tx.pedidoHistorico.findFirst({ where: { pedidoId: id, observacao: obs }, select: { id: true } });
+          if (!ja) {
+            await tx.pedidoHistorico.create({ data: { pedidoId: id, status: o.status, observacao: obs } });
+            console.error(`[pagamento] pedido ${o.numero} recebeu pagamento duplicado ${p.id} (pago com ${o.pagamentoId}): estornar`);
+          }
+        }
+        return;
+      }
       // pago depois de expirar: o pedido volta para a fila da loja (o estoque nunca foi baixado)
       const reabrir = o.status === 'cancelado' && o.pagamentoStatus === 'expirado';
       await tx.pedido.update({
