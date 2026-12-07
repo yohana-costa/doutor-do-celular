@@ -683,14 +683,14 @@ async function payPoll() {
   } catch (e) { /* tenta de novo no próximo ciclo */ }
 }
 async function payPixStart() {
-  const ps = UI.pay; if (!ps || ps.pix || ps.pixBusy) return;
+  const ps = UI.pay; if (!ps || ps.pix || ps.pixBusy || ps.pixErr) return;
   ps.pixBusy = true; ps.pixErr = '';
   try {
     const r = await payReq(ps.num, '/pix', { method: 'POST', body: {} });
     if (UI.pay !== ps) return;
     if (r.status === 'approved') { await payPoll(); return; }
     ps.pix = r;
-  } catch (e) { if (UI.pay === ps) ps.pixErr = e.message; }
+  } catch (e) { if (UI.pay === ps) { ps.pixErr = e.message; if (e.status === 409) payPoll(); } }
   finally { ps.pixBusy = false; }
   render();
 }
@@ -716,7 +716,7 @@ async function payMountCard() {
           payReq(ps.num, '/cartao', { method: 'POST', body: data }).then(r => {
             if (r.status === 'approved') { ok(); if (r.order) payFinish(r.order); else payPoll(); }
             else { msg(r.message || 'Pagamento recusado. Tente outro cartão ou pague com Pix.'); fail(); }
-          }).catch(err => { msg(err.message); fail(); });
+          }).catch(err => { msg(err.message); if (err.status === 409) payPoll(); fail(); });
         }),
       },
     });
