@@ -43,6 +43,7 @@ function storeView(r) {
   }
 }
 function render() {
+  if (payBrickLive()) return; // não recria o formulário do cartão enquanto o cliente digita
   const r = route();
   const ae = document.activeElement;
   const fid = ae && ae.id, ss = ae && ae.selectionStart, se = ae && ae.selectionEnd;
@@ -250,7 +251,7 @@ const ACT = {
   'ed-ex-add': () => { UI.adm.edit.exclude.push({}); render(); },
   'ed-ex-rm': el => { UI.adm.edit.exclude.splice(Number(el.dataset.k), 1); render(); },
   'pay-refresh': el => busy(async () => { drop('pedido-' + el.dataset.id); }),
-  'pay-method': el => { if (!UI.pay) return; UI.pay.method = el.dataset.v; UI.pay.pixErr = ''; render(); },
+  'pay-method': el => { if (!UI.pay) return; if (UI.pay.method === el.dataset.v) return; payStop(); UI.pay.method = el.dataset.v; UI.pay.pixErr = ''; render(); },
   'pay-pix-retry': () => { if (!UI.pay) return; UI.pay.pix = null; UI.pay.pixErr = ''; render(); },
   'pay-copy': () => {
     const src = document.getElementById('pay-code'); if (!src) return; const text = src.value;
