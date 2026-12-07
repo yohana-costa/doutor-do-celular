@@ -10,6 +10,8 @@ router.use(identificacaoOpcional);
 router.get('/catalogo', c.catalogoPublico);
 router.post('/pedidos', c.criarPedido);
 router.get('/pedidos/:numero', c.verPedido);
+router.post('/pedidos/:numero/pix', c.pagarPix);
+router.post('/pedidos/:numero/cartao', c.pagarCartao);
 router.post('/consulta', c.consultar);
 router.post('/os', c.solicitarOs);
 router.get('/os/:numero', c.verOs);

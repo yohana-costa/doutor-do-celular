@@ -110,7 +110,8 @@ export function pedidoFront(o: PedidoCompleto) {
     // pagamento online (null = nao foi cobrado pelo site)
     payment: o.pagamentoStatus === 'nao_exigido' ? null : {
       status: o.pagamentoStatus,
-      link: o.pagamentoStatus === 'pendente' ? o.pagamentoLink : null,
+      method: o.pagamento === 'cartao' ? 'cartao' : 'pix',
+      link: null, // checkout transparente: nao ha redirecionamento
       expiresAt: ms(o.pagamentoExpiraEm),
       paidAt: ms(o.pagoEm),
     },

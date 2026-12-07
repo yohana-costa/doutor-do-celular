@@ -9,8 +9,8 @@ import { HttpError, invalido } from '../lib/http';
  * "Conectar Mercado Pago" (OAuth): o app e da SMG (client_id/secret no .env). A loja autoriza
  * na conta dela e o token fica na tabela configuracoes (chave mp_conexao, fora das
  * configuracoes que a gestao le). Com esse token as vendas caem na conta da loja e a SMG
- * recebe a comissao (marketplace_fee), que o Mercado Pago so aplica quando o token foi
- * emitido pelo app da SMG.
+ * recebe a comissao (application_fee do pagamento direto), que o Mercado Pago so aplica quando
+ * o token foi emitido pelo app da SMG.
  *
  * Este modulo so fala com a API do Mercado Pago; a regra do pedido fica em pagamentos.service.ts.
  */
@@ -121,10 +121,10 @@ export async function pagamentoOnlineAtivo() {
 }
 
 /* ============ API de pagamentos ============ */
-async function mp<T = any>(token: string, metodo: 'GET' | 'POST', caminho: string, body?: unknown): Promise<T> {
+async function mp<T = any>(token: string, metodo: 'GET' | 'POST', caminho: string, body?: unknown, extra?: Record<string, string>): Promise<T> {
   const res = await fetch(`${MP.apiBaseUrl}${caminho}`, {
     method: metodo,
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(extra || {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const d: any = await res.json().catch(() => ({}));
@@ -146,41 +146,6 @@ export const taxaPlataforma = (reais: number) => {
 
 export const referenciaDe = (pedidoId: string) => `pedido-${pedidoId}`;
 
-export interface Cobranca {
-  pedidoId: string;
-  numero: number;
-  itens: { id: string; titulo: string; quantidade: number; preco: number }[];
-  total: number;
-  forma: 'pix' | 'cartao';
-  expiraEm: Date;
-  nome: string;
-  email?: string | null;
-}
-
-// Checkout Pro com so a forma escolhida no checkout (Pix ou cartao).
-export async function criarPreferencia(token: string, c: Cobranca) {
-  const volta = `${config.siteUrl}/?pedido=${c.numero}`;
-  const taxa = taxaPlataforma(c.total);
-  const [nome, ...resto] = c.nome.trim().split(/\s+/);
-  const fora = c.forma === 'pix' ? ['credit_card', 'debit_card', 'prepaid_card', 'ticket', 'atm'] : ['bank_transfer', 'ticket', 'atm'];
-  const p = await mp<{ id: string; init_point: string }>(token, 'POST', '/checkout/preferences', {
-    items: c.itens.map((i) => ({ id: i.id, title: i.titulo.slice(0, 250), quantity: i.quantidade, unit_price: i.preco, currency_id: 'BRL' })),
-    payer: { name: nome, surname: resto.join(' ') || undefined, email: c.email || undefined },
-    external_reference: referenciaDe(c.pedidoId),
-    notification_url: `${config.siteUrl}/api/webhook/mercado-pago`,
-    back_urls: { success: volta, pending: volta, failure: volta },
-    auto_return: 'approved',
-    expires: true,
-    expiration_date_from: dataMp(new Date(Date.now() - 60 * 1000)),
-    expiration_date_to: dataMp(c.expiraEm),
-    date_of_expiration: dataMp(c.expiraEm), // vale para o Pix
-    payment_methods: { excluded_payment_types: fora.map((id) => ({ id })) },
-    statement_descriptor: 'DOUTOR CELULAR',
-    ...(taxa > 0 ? { marketplace_fee: taxa } : {}),
-  });
-  return { preferenciaId: p.id, link: p.init_point };
-}
-
 export interface PagamentoMp { id: number; status: string; external_reference: string | null; transaction_amount: number; date_approved: string | null }
 
 export const buscarPagamento = (token: string, id: string) => mp<PagamentoMp>(token, 'GET', `/v1/payments/${encodeURIComponent(id)}`);
@@ -189,3 +154,19 @@ export async function pagamentosDaReferencia(token: string, referencia: string) 
   const r = await mp<{ results: PagamentoMp[] }>(token, 'GET', `/v1/payments/search?external_reference=${encodeURIComponent(referencia)}&sort=date_created&criteria=desc&limit=20`);
   return r.results || [];
 }
+
+/* ============ checkout transparente (pagamento dentro do site) ============ */
+// Chave publica da conta conectada: o formulario de cartao do Mercado Pago usa no navegador.
+export async function chavePublica() {
+  const c = await ler<Conexao>(CHAVE_CONEXAO);
+  return c?.accessToken ? c.publicKey || null : null;
+}
+export interface PagamentoCriado extends PagamentoMp {
+  status_detail?: string;
+  point_of_interaction?: { transaction_data?: { qr_code?: string; qr_code_base64?: string } };
+}
+// POST /v1/payments (Pix ou cartao). A chave de idempotencia evita cobrar duas vezes num reenvio.
+export const criarPagamento = (token: string, body: unknown, idem: string) =>
+  mp<PagamentoCriado>(token, 'POST', '/v1/payments', body, { 'X-Idempotency-Key': idem });
+export const lerPagamento = (token: string, id: string) => mp<PagamentoCriado>(token, 'GET', `/v1/payments/${encodeURIComponent(id)}`);
+export { dataMp };
