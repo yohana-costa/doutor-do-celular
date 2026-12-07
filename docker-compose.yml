@@ -42,6 +42,7 @@ services:
       MERCADO_PAGO_CLIENT_SECRET: ${MERCADO_PAGO_CLIENT_SECRET:-}
       MERCADO_PAGO_OAUTH_REDIRECT_URI: ${MERCADO_PAGO_OAUTH_REDIRECT_URI:-}
       MERCADO_PAGO_TAXA_PLATAFORMA_PCT: ${MERCADO_PAGO_TAXA_PLATAFORMA_PCT:-2}
+      MERCADO_PAGO_PRAZO_MINUTOS: ${MERCADO_PAGO_PRAZO_MINUTOS:-30}
       DATABASE_URL: postgresql://doutorcelular:${POSTGRES_PASSWORD}@doutorcelular-postgres:5432/doutor_celular?schema=public&connect_timeout=30
       DATABASE_URL_UNPOOLED: postgresql://doutorcelular:${POSTGRES_PASSWORD}@doutorcelular-postgres:5432/doutor_celular?schema=public&connect_timeout=30
     volumes:
