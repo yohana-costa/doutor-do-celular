@@ -121,7 +121,7 @@ export async function pagamentoOnlineAtivo() {
 }
 
 /* ============ API de pagamentos ============ */
-async function mp<T = any>(token: string, metodo: 'GET' | 'POST', caminho: string, body?: unknown, extra?: Record<string, string>): Promise<T> {
+async function mp<T = any>(token: string, metodo: 'GET' | 'POST' | 'PUT', caminho: string, body?: unknown, extra?: Record<string, string>): Promise<T> {
   const res = await fetch(`${MP.apiBaseUrl}${caminho}`, {
     method: metodo,
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(extra || {}) },
@@ -170,3 +170,6 @@ export const criarPagamento = (token: string, body: unknown, idem: string) =>
   mp<PagamentoCriado>(token, 'POST', '/v1/payments', body, { 'X-Idempotency-Key': idem });
 export const lerPagamento = (token: string, id: string) => mp<PagamentoCriado>(token, 'GET', `/v1/payments/${encodeURIComponent(id)}`);
 export { dataMp };
+// Cancela um pagamento pendente (ex.: Pix em aberto quando o cliente decide pagar no cartao).
+export const cancelarPagamento = (token: string, id: string) =>
+  mp<PagamentoCriado>(token, 'PUT', `/v1/payments/${encodeURIComponent(id)}`, { status: 'cancelled' });
