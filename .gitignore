@@ -22,3 +22,5 @@ uploads/
 # saida da compilacao da imagem Docker
 backend/dist/
 backend/build-seed/
+
+backups-auto/
